@@ -32,7 +32,7 @@ class LibraryView {
       const manifest = await readSkill(skill.origin.directory).catch(error => ({
         name: '', description: '', problem: error.message, unavailable: true,
       }));
-      const installation = await this.project.status(data, installed, folder, skill, manifest);
+      const installation = await this.project.status(installed, folder, skill, manifest);
       return { skill, manifest, installation, title: skillTitle(skill, manifest) };
     }));
     return { data, rows };
@@ -195,6 +195,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
   command('details', async node => {
     const choices = [{ label: node.manifest.unavailable ? 'Volver a vincular' : 'Editar', id: node.manifest.unavailable ? 'relink' : 'edit' }];
     if (!node.manifest.problem && node.installation.state === 'available') choices.push({ label: 'Instalar', id: 'install' });
+    if (['installed', 'modified', 'updated'].includes(node.installation.state)) choices.push({ label: 'Retirar del proyecto', id: 'withdraw' });
     const detail = [node.manifest.description, node.skill.origin.directory, node.skill.installationName || node.manifest.name,
       stateLabel[node.installation.state], node.installation.destination, node.manifest.problem].filter(Boolean).join(' · ');
     const choice = await vscode.window.showQuickPick(choices.map(item => ({ ...item, detail })), { title: node.title });

@@ -34,6 +34,7 @@ export interface Installation {
   identity: string;
   fingerprint: string;
   staging?: { directory: string; identity: string };
+  retiring?: { directory: string; identity: string };
 }
 
 export function missing(error: unknown): boolean {

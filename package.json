@@ -180,6 +180,12 @@
         "title": "Seleccionar proyecto",
         "category": "PluginSkills",
         "icon": "$(folder-opened)"
+      },
+      {
+        "command": "pluginSkills.withdraw",
+        "title": "Retirar del proyecto",
+        "category": "PluginSkills",
+        "icon": "$(remove)"
       }
     ],
     "menus": {
@@ -285,6 +291,16 @@
           "command": "pluginSkills.install",
           "when": "view == pluginSkills.library && viewItem == pluginSkillsFavorite_ready_available",
           "group": "inline"
+        },
+        {
+          "command": "pluginSkills.withdraw",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_.*_(installed|modified|updated)$/",
+          "group": "inline"
+        },
+        {
+          "command": "pluginSkills.withdraw",
+          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "group": "inline"
         }
       ],
       "commandPalette": [
@@ -338,6 +354,10 @@
         },
         {
           "command": "pluginSkills.install",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.withdraw",
           "when": "false"
         }
       ]

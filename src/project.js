@@ -2,8 +2,8 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { getSkill } = require('./catalog');
-const { entry, samePath, checkedDirectory } = require('./filesystem');
-const { defaultSkillsPath, destinationFor, inspect, install, reconcile } = require('./installations');
+const { entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
+const { defaultSkillsPath, destinationFor, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
 const { readSkill } = require('./manifest');
 
 const stateLabel = {
@@ -61,7 +61,7 @@ class ProjectView {
     return rows.filter(row => row.state !== 'available');
   }
 
-  async status(data, rows, folder, skill, manifest) {
+  async status(rows, folder, skill, manifest) {
     if (!folder) return { state: 'available' };
     const managed = rows.find(row => row.record.skillId === skill.id);
     if (managed) return { ...managed, destination: managed.record.destination };
@@ -95,7 +95,7 @@ class ProjectView {
   }
 }
 
-function registerProject(context, catalog, project, tree, command, refresh) {
+function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
   function updateContext() {
     tree.description = project.active()?.name;
     return vscode.commands.executeCommand('setContext', 'pluginSkills.projectNeedsSelection', localRoots().length > 1 && !project.active());
@@ -135,6 +135,42 @@ function registerProject(context, catalog, project, tree, command, refresh) {
         }).catch(error => {
           if (!(error instanceof vscode.CancellationError)) throw error;
         }));
+    } finally {
+      refresh();
+    }
+  });
+  command('withdraw', async node => {
+    const selected = node.record ?? node.installation?.record;
+    if (!selected) return;
+    const state = await inspect(selected);
+    if (state === 'available') {
+      refresh();
+      return;
+    }
+    if (state === 'conflict' || state === 'pending') throw new Error(`No se puede comprobar la instalación en ${selected.destination}.`);
+    let backup;
+    if (state === 'modified') {
+      const action = await vscode.window.showWarningMessage(`«${selected.title}» contiene cambios en el proyecto.`, {
+        modal: true, detail: selected.destination,
+      }, 'Guardar copia y retirar…');
+      if (!action) return;
+      const parent = await pickDirectory('Elegir ubicación del respaldo');
+      if (!parent) return;
+      const name = await vscode.window.showInputBox({
+        value: `${path.basename(selected.destination)}-respaldo`, prompt: 'Nombre de la carpeta nueva para el respaldo',
+        validateInput: async value => {
+          if (!portableSegment(value)) return 'Escribe un nombre válido para la carpeta.';
+          if (await entry(path.join(parent, value))) return 'Ese nombre está ocupado. Elige otro.';
+        },
+      });
+      if (!name) return;
+      const excluded = await Promise.all(localRoots().map(async folder =>
+        skillsDirectory(await fs.realpath(folder.uri.fsPath), configuredPath(folder))));
+      backup = { parent, name, excluded };
+    }
+    try {
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Retirando ${selected.title}` },
+        () => withdraw(catalog, selected, backup));
     } finally {
       refresh();
     }

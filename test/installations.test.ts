@@ -5,7 +5,7 @@ import * as path from 'node:path';
 import { test, TestContext } from 'node:test';
 import { Catalog } from '../src/catalog';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
-import { destinationFor, inspect, install, reconcile } from '../src/installations';
+import { destinationFor, inspect, install, reconcile, withdraw } from '../src/installations';
 
 const manifest = '---\nname: revisar\ndescription: Revisar formularios.\n---\nLee el formulario.\n';
 const defaultPath = '.agents/skills';
@@ -95,4 +95,41 @@ test('reconciliation adopts a published directory after a journaled interruption
   await reconcile(catalog, root);
   const [record] = (await catalog.read()).installations!;
   assert.equal(await inspect(record), 'installed');
+});
+
+test('withdrawal requires verified backup of edits and affects only the selected project', async t => {
+  const { base, root, second, source, catalog, skill, destination } = await fixture(t);
+  const other = destinationFor(second, defaultPath, 'revisar');
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  await install(catalog, second, defaultPath, skill.id, other, check);
+  const [record, recordB] = (await catalog.read()).installations!;
+  await fs.writeFile(path.join(destination, 'added.txt'), 'edición');
+  await assert.rejects(withdraw(catalog, record), /respaldo/);
+  await fs.mkdir(path.join(base, 'occupied'));
+  await assert.rejects(withdraw(catalog, record, { parent: base, name: 'occupied', excluded: [] }), /ya existe/);
+  const skills = path.dirname(destination);
+  await assert.rejects(withdraw(catalog, record, { parent: skills, name: 'backup', excluded: [] }), /separado/);
+  const projectHash = await fingerprint(destination);
+  await withdraw(catalog, record, { parent: base, name: 'backup', excluded: [] });
+  assert.equal(await entry(destination), undefined);
+  assert.equal(await fingerprint(path.join(base, 'backup')), projectHash);
+  assert.equal(await inspect(recordB, skill), 'installed');
+  assert.equal(await fs.readFile(path.join(source, 'resource.txt'), 'utf8'), 'recurso');
+  assert.equal((await catalog.read()).installations!.length, 1);
+});
+
+test('withdrawal preserves substitutions and works after the favorite is deleted', async t => {
+  const { base, root, catalog, skill, destination } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const [record] = (await catalog.read()).installations!;
+  const moved = path.join(base, 'moved');
+  await fs.rename(destination, moved);
+  await fs.cp(moved, destination, { recursive: true });
+  await assert.rejects(withdraw(catalog, record), /conflicto/);
+  assert.equal(await fingerprint(destination), await fingerprint(moved));
+  await fs.rm(destination, { recursive: true });
+  await fs.rename(moved, destination);
+  await catalog.update(data => { data.skills = []; });
+  await withdraw(catalog, record);
+  assert.equal(await entry(destination), undefined);
 });
