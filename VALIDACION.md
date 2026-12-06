@@ -4,11 +4,13 @@ Se ejecutó `npm test` en Windows. Compiló la extensión y pasaron 14 pruebas. 
 
 El usuario confirmó el recorrido manual en VS Code con un proyecto local. Creó y completó un borrador, encontró la skill por descripción, la instaló y abrió la copia desde el Explorador para editarla. Después guardó un respaldo y retiró la copia desde PluginSkills.
 
+El usuario también confirmó la importación de `doc-coauthoring` desde **Mi biblioteca → Añadir skill → Importar desde GitHub**, usando la URL de la revisión enlazada arriba.
+
 ## Criterios de la especificación
 
 | Criterio | Resultado |
 | --- | --- |
-| Conservar importaciones en una categoría al reiniciar VS Code | Se verificaron la persistencia del catálogo y la conservación de la procedencia. Falta repetir el recorrido con dos repositorios en una ventana de desarrollo. |
+| Conservar importaciones en una categoría al reiniciar VS Code | Se verificaron la persistencia del catálogo y la conservación de la procedencia. El usuario importó una skill desde la barra lateral. Falta repetir el recorrido con dos repositorios y reiniciar VS Code. |
 | Guardar una favorita sin escribir en el proyecto e instalar con sus recursos | Verificado en disco para referencias locales y borradores. |
 | Mantener la biblioteca fuera del catálogo del agente | La extensión usa el almacenamiento privado de VS Code. Falta observar la secuencia completa desde el cliente del agente. |
 | Crear, guardar y retomar un borrador sin Git ni red | Verificado reabriendo el catálogo, completando el borrador e instalándolo con su archivo auxiliar. |
