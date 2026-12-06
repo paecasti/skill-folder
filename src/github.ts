@@ -33,7 +33,7 @@ const gitSha = /^[a-f0-9]{40}$/u;
 export function parseGitHubUrl(input: string): GitHubLocation {
   let url: URL;
   let parts: string[];
-  const invalid = new Error('Indica la URL HTTPS de un repositorio público de GitHub o de una carpeta dentro de él.');
+  const invalid = new Error('Enter the HTTPS URL of a public GitHub repository or a folder inside it.');
   try {
     url = new URL(input);
     parts = url.pathname.replace(/^\/|\/$/gu, '').split('/').map(segment => decodeURIComponent(segment));
@@ -52,8 +52,8 @@ export function parseGitHubUrl(input: string): GitHubLocation {
 
 class GitHubError extends Error {
   constructor(readonly status: number) {
-    super(status === 403 || status === 429 ? 'GitHub limitó la consulta. Intenta más tarde.' :
-      `GitHub respondió con HTTP ${status}. Comprueba el repositorio, la revisión y la carpeta.`);
+    super(status === 403 || status === 429 ? 'GitHub rate-limited the request. Try again later.' :
+      `GitHub returned HTTP ${status}. Check the repository, revision, and folder.`);
   }
 }
 
@@ -75,7 +75,7 @@ export class GitHub {
       });
     } catch (error) {
       if (signal?.aborted) throw error;
-      throw new Error('No se pudo conectar con GitHub. Comprueba la conexión y vuelve a intentar.', { cause: error });
+      throw new Error('Could not connect to GitHub. Check your connection and try again.', { cause: error });
     }
     if (!response.ok) throw new GitHubError(response.status);
     return response;
@@ -87,7 +87,7 @@ export class GitHub {
     const api = async <T>(suffix = ''): Promise<T> => (await this.get(`${repository}${suffix}`, signal)).json() as Promise<T>;
     const commit = async (ref: string) => {
       const result = await api<{ sha: string; commit: { tree: { sha: string } } }>(`/commits/${encodeURIComponent(ref)}`);
-      if (!gitSha.test(result.sha) || !gitSha.test(result.commit?.tree?.sha)) throw new Error('GitHub devolvió una revisión no válida.');
+      if (!gitSha.test(result.sha) || !gitSha.test(result.commit?.tree?.sha)) throw new Error('GitHub returned an invalid revision.');
       return result;
     };
     let revision: string | undefined;
@@ -95,7 +95,7 @@ export class GitHub {
     let folder = '';
     if (tree.length === 0) {
       const repositoryInfo = await api<{ default_branch: string; private: boolean }>();
-      if (repositoryInfo.private || !repositoryInfo.default_branch) throw new Error('Selecciona un repositorio público con contenido.');
+      if (repositoryInfo.private || !repositoryInfo.default_branch) throw new Error('Select a public repository with files.');
       const result = await commit(repositoryInfo.default_branch);
       revision = result.sha;
       root = result.commit.tree.sha;
@@ -112,7 +112,7 @@ export class GitHub {
         }
       }
     }
-    if (!revision || !root) throw new Error('No se encontró la revisión de la URL.');
+    if (!revision || !root) throw new Error('Could not find the revision specified in the URL.');
     const getTree = (sha: string, recursive: boolean) =>
       api<{ tree: TreeEntry[]; truncated: boolean }>(`/git/trees/${sha}${recursive ? '?recursive=1' : ''}`);
     // A folder URL narrows the listing even if the full repository tree is too large.
@@ -121,35 +121,35 @@ export class GitHub {
       for (const segment of folder.split('/')) {
         const listing = await getTree(selectedTree, false);
         const child = listing.tree.find(item => item.path === segment && item.type === 'tree');
-        if (!child || !gitSha.test(child.sha)) throw new Error('No se encontró la carpeta de la URL.');
+        if (!child || !gitSha.test(child.sha)) throw new Error('Could not find the folder specified in the URL.');
         selectedTree = child.sha;
       }
     }
     const listing = await getTree(selectedTree, true);
-    if (listing.truncated) throw new Error('El árbol de GitHub está incompleto. Usa la URL de una carpeta más específica.');
+    if (listing.truncated) throw new Error('GitHub returned an incomplete file list. Try using a URL for a more specific folder.');
     const entries = listing.tree.map(item => ({ ...item, path: folder ? `${folder}/${item.path}` : item.path }));
     const folders = entries.filter(item => path.posix.basename(item.path) === 'SKILL.md' && gitFile(item))
       .map(item => path.posix.dirname(item.path)).map(item => item === '.' ? '' : item).sort();
-    if (!folders.length) throw new Error('No se encontró una carpeta con SKILL.md en esa ubicación.');
+    if (!folders.length) throw new Error('No folder with a SKILL.md file was found at that location.');
     return { owner, repo, revision, folders, entries };
   }
 
   private async file(source: GitHubSource, item: TreeEntry, signal?: AbortSignal): Promise<Buffer> {
     if (!gitFile(item) || !gitSha.test(item.sha) || !Number.isSafeInteger(item.size) || item.size! < 0) {
-      throw new Error(`GitHub devolvió un archivo no compatible: ${item.path}`);
+      throw new Error(`GitHub returned an unsupported file. ${item.path}`);
     }
     const key = item.path.split('/').map(encodeURIComponent).join('/');
     const response = await this.get(`https://raw.githubusercontent.com/${source.owner}/${source.repo}/${source.revision}/${key}`, signal);
     const buffer = Buffer.from(await response.arrayBuffer());
     const sha = createHash('sha1').update(`blob ${buffer.length}\0`).update(buffer).digest('hex');
-    if (sha !== item.sha || buffer.length !== item.size) throw new Error(`El archivo no coincide con la revisión elegida: ${item.path}`);
+    if (sha !== item.sha || buffer.length !== item.size) throw new Error(`The file does not match the selected revision. ${item.path}`);
     return buffer;
   }
 
   async preview(source: GitHubSource, folder: string, signal?: AbortSignal): Promise<Manifest> {
     const manifestPath = folder ? `${folder}/SKILL.md` : 'SKILL.md';
     const item = source.entries.find(entry => entry.path === manifestPath);
-    if (!source.folders.includes(folder) || !item) throw new Error('Selecciona una carpeta con SKILL.md.');
+    if (!source.folders.includes(folder) || !item) throw new Error('Select a folder with a SKILL.md file.');
     const manifest = parseManifest((await this.file(source, item, signal)).toString('utf8'));
     if (manifest.problem) throw new Error(manifest.problem);
     return manifest;
@@ -158,7 +158,7 @@ export class GitHub {
   async save(
     catalog: Catalog, category: string | null, source: GitHubSource, folder: string, manifest: Manifest, signal?: AbortSignal,
   ): Promise<Skill> {
-    if (!source.folders.includes(folder) || manifest.problem) throw new Error('Selecciona una skill válida.');
+    if (!source.folders.includes(folder) || manifest.problem) throw new Error('Select a valid skill.');
     const repository = `https://github.com/${source.owner}/${source.repo}`;
     return addManaged(catalog, category, directory => ({ installationName: manifest.name,
       manifestTitle: manifest.name, description: manifest.description,
@@ -172,9 +172,9 @@ export class GitHub {
         const segments = relative.split('/');
         const normalized = relative.normalize('NFC').toLowerCase();
         if (segments.some(segment => !portableSegment(segment) || segment.toLowerCase() === '.git') || names.has(normalized)) {
-          throw new Error(`Ruta de GitHub no compatible: ${relative}`);
+          throw new Error(`Unsupported GitHub path. ${relative}`);
         }
-        if (item.type !== 'tree' && !gitFile(item)) throw new Error(`La carpeta incluye un enlace o un submódulo: ${relative}`);
+        if (item.type !== 'tree' && !gitFile(item)) throw new Error(`The folder contains a link or submodule. ${relative}`);
         names.add(normalized);
       }
       for (const item of entries) {

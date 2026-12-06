@@ -40,7 +40,7 @@ export function portableSegment(value: string): boolean {
 
 export async function checkedDirectory(root: string, directory: string, create = false): Promise<void> {
   if (!contains(root, directory) || !samePath(root, await fs.realpath(root))) {
-    throw new Error('La ruta efectiva queda fuera de la raíz permitida.');
+    throw new Error('The resolved path is outside the allowed root.');
   }
   const relative = path.relative(root, directory);
   if (!relative) return;
@@ -56,7 +56,7 @@ export async function checkedDirectory(root: string, directory: string, create =
     }
     if (!stat) return;
     if (!stat.isDirectory() || stat.isSymbolicLink() || !samePath(current, await fs.realpath(current))) {
-      throw new Error(`La ruta tiene un enlace o no es una carpeta: ${current}`);
+      throw new Error(`The path contains a link or is not a folder. ${current}`);
     }
   }
 }
@@ -69,13 +69,13 @@ export async function fingerprint(
   const hash = createHash('sha256');
   const root = await entry(directory);
   if (!root?.isDirectory() || root.isSymbolicLink() || !samePath(directory, await fs.realpath(directory))) {
-    throw new Error(`La carpeta ya no está disponible: ${directory}`);
+    throw new Error(`The folder is no longer available. ${directory}`);
   }
   async function walk(relative: string): Promise<void> {
     const base = path.join(directory, relative);
     for (const name of (await fs.readdir(base)).sort()) {
       check();
-      if (!portableSegment(name)) throw new Error(`Nombre de archivo incompatible: ${name}`);
+      if (!portableSegment(name)) throw new Error(`Unsupported file name. ${name}`);
       const key = relative ? `${relative}/${name}` : name;
       const source = path.join(directory, key);
       const destination = copyTo && path.join(copyTo, key);
@@ -98,7 +98,7 @@ export async function fingerprint(
         }
         hash.update(JSON.stringify(['f', key, fileHash.digest('hex')]));
       } else {
-        throw new Error(`La skill incluye un enlace o un archivo no compatible: ${key}`);
+        throw new Error(`The skill contains a link or an unsupported file. ${key}`);
       }
     }
   }
@@ -108,15 +108,15 @@ export async function fingerprint(
 }
 
 export async function publishDirectory(source: string, destination: string): Promise<void> {
-  if (await entry(destination)) throw new Error(`Destino ocupado: ${destination}`);
+  if (await entry(destination)) throw new Error(`Destination occupied. ${destination}`);
   if (process.platform === 'win32') {
     // MoveFileEx refuses to replace an existing directory, including an empty one.
     await fs.rename(source, destination);
   } else if (process.platform === 'linux') {
     await promisify(execFile)('mv', ['--no-clobber', '--no-target-directory', '--', source, destination]);
-    if (await entry(source)) throw new Error(`Destino ocupado: ${destination}`);
+    if (await entry(source)) throw new Error(`Destination occupied. ${destination}`);
   } else {
-    throw new Error('Esta versión admite la publicación segura en Windows y Linux.');
+    throw new Error('This version supports installing and moving skill folders on Windows and Linux.');
   }
 }
 

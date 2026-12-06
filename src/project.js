@@ -7,8 +7,8 @@ const { defaultSkillsPath, destinationFor, inspect, install, reconcile, skillsDi
 const { readSkill } = require('./manifest');
 
 const stateLabel = {
-  installed: 'Instalada', occupied: 'Destino ocupado', conflict: 'Destino en conflicto',
-  modified: 'Modificada en el proyecto', updated: 'Biblioteca actualizada', pending: 'Instalación en curso',
+  installed: 'Installed', occupied: 'Destination occupied', conflict: 'Destination conflict',
+  modified: 'Modified in project', updated: 'Library version updated', pending: 'Operation in progress',
 };
 
 function localRoots() {
@@ -40,14 +40,14 @@ class ProjectView {
   async choose() {
     const roots = localRoots();
     if (roots.length === 0) {
-      const action = await vscode.window.showInformationMessage('Abre una carpeta para instalar aquí la skill.', 'Abrir carpeta…');
+      const action = await vscode.window.showInformationMessage('Open a folder to install this skill.', 'Open Folder…');
       if (action) await vscode.commands.executeCommand('vscode.openFolder');
       return;
     }
     if (roots.length === 1) return roots[0];
     const root = await vscode.window.showQuickPick(roots.map(folder => ({
       label: folder.name, description: folder.uri.fsPath, folder,
-    })), { placeHolder: 'Selecciona la raíz de proyecto' });
+    })), { placeHolder: 'Select the project root' });
     if (root) this.selected = root.folder.uri.toString();
     return root?.folder;
   }
@@ -124,12 +124,12 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     if (manifest.problem) throw new Error(manifest.problem);
     const configured = configuredPath(folder);
     const destination = destinationFor(root, configured, skill.installationName || manifest.name);
-    const action = await vscode.window.showInformationMessage(`¿Instalar «${node.title}» en ${folder.name}?`, {
+    const action = await vscode.window.showInformationMessage(`Install “${node.title}” in ${folder.name}?`, {
       modal: true, detail: destination,
-    }, 'Instalar');
+    }, 'Install');
     if (!action) return;
     try {
-      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Instalando ${node.title}`, cancellable: true },
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Installing ${node.title}`, cancellable: true },
         (_, token) => install(catalog, root, configured, skill.id, destination, () => {
           if (token.isCancellationRequested) throw new vscode.CancellationError();
         }).catch(error => {
@@ -147,20 +147,20 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
       refresh();
       return;
     }
-    if (state === 'conflict' || state === 'pending') throw new Error(`No se puede comprobar la instalación en ${selected.destination}.`);
+    if (state === 'conflict' || state === 'pending') throw new Error(`Could not verify the installation at ${selected.destination}.`);
     let backup;
     if (state === 'modified') {
-      const action = await vscode.window.showWarningMessage(`«${selected.title}» contiene cambios en el proyecto.`, {
+      const action = await vscode.window.showWarningMessage(`“${selected.title}” has been modified in the project.`, {
         modal: true, detail: selected.destination,
-      }, 'Guardar copia y retirar…');
+      }, 'Back Up and Remove…');
       if (!action) return;
-      const parent = await pickDirectory('Elegir ubicación del respaldo');
+      const parent = await pickDirectory('Choose Backup Location');
       if (!parent) return;
       const name = await vscode.window.showInputBox({
-        value: `${path.basename(selected.destination)}-respaldo`, prompt: 'Nombre de la carpeta nueva para el respaldo',
+        value: `${path.basename(selected.destination)}-backup`, prompt: 'Name of the new backup folder',
         validateInput: async value => {
-          if (!portableSegment(value)) return 'Escribe un nombre válido para la carpeta.';
-          if (await entry(path.join(parent, value))) return 'Ese nombre está ocupado. Elige otro.';
+          if (!portableSegment(value)) return 'Enter a valid folder name.';
+          if (await entry(path.join(parent, value))) return 'A folder or file with that name already exists. Choose another name.';
         },
       });
       if (!name) return;
@@ -169,7 +169,7 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
       backup = { parent, name, excluded };
     }
     try {
-      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Retirando ${selected.title}` },
+      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Removing ${selected.title}` },
         () => withdraw(catalog, selected, backup));
     } finally {
       refresh();

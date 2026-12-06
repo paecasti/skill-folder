@@ -28,12 +28,12 @@ async function run() {
     const version = codex('--version', root).trim();
     const observe = () => {
       const input = JSON.parse(codex('debug prompt-input', root));
-      assert.ok(Array.isArray(input) && input.length > 0, 'Codex debe devolver la lista de entradas del modelo.');
+      assert.ok(Array.isArray(input) && input.length > 0, 'Codex must return the list of model inputs.');
       return JSON.stringify(input).includes(name);
     };
     const before = observe();
     const skill = await createDraft(catalog, null, name);
-    const manifest = `---\nname: ${name}\ndescription: Comprobación local de presencia.\n---\nLee este documento.\n`;
+    const manifest = `---\nname: ${name}\ndescription: Local skill discovery check.\n---\nRead this document.\n`;
     await fs.writeFile(path.join(skill.origin.directory, 'SKILL.md'), manifest);
     assert.equal((await catalog.read()).skills.find(item => item.title === name)?.id, skill.id);
     const saved = observe();

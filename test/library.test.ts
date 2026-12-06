@@ -13,7 +13,7 @@ test('catalog changes from two windows survive and share one skill across catego
   const second = new Catalog(root);
   await Promise.all([
     first.update(data => saveCategory(data, { id: 'testing', name: 'Testing', parent: null })),
-    second.update(data => saveCategory(data, { id: 'access', name: 'Accesibilidad', parent: null })),
+    second.update(data => saveCategory(data, { id: 'access', name: 'Accessibility', parent: null })),
   ]);
   await first.update(data => {
     saveCategory(data, { id: 'web', name: 'Web', parent: 'testing' });
@@ -32,12 +32,12 @@ test('category moves reject descendants', () => {
   const data: CatalogData = { categories: [], skills: [] };
   saveCategory(data, { id: 'a', name: 'A', parent: null });
   saveCategory(data, { id: 'b', name: 'B', parent: 'a' });
-  assert.throws(() => saveCategory(data, { id: 'a', name: 'A', parent: 'b' }), /fuera/);
+  assert.throws(() => saveCategory(data, { id: 'a', name: 'A', parent: 'b' }), /outside/);
 });
 
 test('skill manifests accept multiline descriptions and explain incomplete drafts', () => {
-  const source = '---\r\nname: revisar\r\ndescription: >-\r\n  Revisa campos\r\n  y botones.\r\n---\r\nRevisar cada campo.';
-  assert.deepEqual(parseManifest(source), { name: 'revisar', description: 'Revisa campos y botones.' });
-  assert.match(parseManifest(source.replace('Revisar cada campo.', '<!-- Escribe aquí -->')).problem!, /instrucciones/);
-  assert.match(parseManifest(source.replace('name: revisar', 'name: ../revisar')).problem!, /nombre/);
+  const source = '---\r\nname: review\r\ndescription: >-\r\n  Review fields\r\n  and buttons.\r\n---\r\nReview each field.';
+  assert.deepEqual(parseManifest(source), { name: 'review', description: 'Review fields and buttons.' });
+  assert.match(parseManifest(source.replace('Review each field.', '<!-- Write here -->')).problem!, /instructions/);
+  assert.match(parseManifest(source.replace('name: review', 'name: ../review')).problem!, /name/);
 });

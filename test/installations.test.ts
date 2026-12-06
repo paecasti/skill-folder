@@ -10,7 +10,7 @@ import { destinationFor, inspect, install, reconcile, withdraw } from '../src/in
 import { createDraft, deleteFavorite } from '../src/managed';
 import { readSkill } from '../src/manifest';
 
-const manifest = '---\nname: revisar\ndescription: Revisar formularios.\n---\nLee el formulario.\n';
+const manifest = '---\nname: review\ndescription: Review forms.\n---\nRead the form.\n';
 const defaultPath = '.agents/skills';
 const check = () => {};
 
@@ -23,25 +23,25 @@ async function fixture(t: TestContext) {
   const second = path.join(base, 'B');
   await Promise.all([fs.mkdir(source), fs.mkdir(root), fs.mkdir(second)]);
   await fs.writeFile(path.join(source, 'SKILL.md'), manifest);
-  await fs.writeFile(path.join(source, 'resource.txt'), 'recurso');
+  await fs.writeFile(path.join(source, 'resource.txt'), 'resource');
   const catalog = new Catalog(path.join(base, 'private'));
   const skill = { id: 'skill', origin: { kind: 'linked' as const, directory: source }, categories: ['web', 'access'] };
   await catalog.update(data => { data.skills.push(skill); });
-  const destination = destinationFor(root, defaultPath, 'revisar');
+  const destination = destinationFor(root, defaultPath, 'review');
   return { base, source, root, second, catalog, skill, destination };
 }
 
 test('projects get separate, verified copies and directory substitutions are conflicts', async t => {
   const { base, root, source, second, catalog, skill, destination } = await fixture(t);
   await install(catalog, root, defaultPath, skill.id, destination, check);
-  const other = destinationFor(second, '.claude/skills', 'revisar');
+  const other = destinationFor(second, '.claude/skills', 'review');
   await install(catalog, second, '.claude/skills', skill.id, other, check);
   const [first, secondRecord] = (await catalog.read()).installations!;
   assert.equal(await inspect(first, skill), 'installed');
-  assert.equal(await fs.readFile(path.join(destination, 'resource.txt'), 'utf8'), 'recurso');
-  await fs.writeFile(path.join(source, 'resource.txt'), 'original actualizado');
+  assert.equal(await fs.readFile(path.join(destination, 'resource.txt'), 'utf8'), 'resource');
+  await fs.writeFile(path.join(source, 'resource.txt'), 'updated original');
   assert.equal(await inspect(first, skill), 'updated');
-  await fs.writeFile(path.join(destination, 'resource.txt'), 'cambio del proyecto');
+  await fs.writeFile(path.join(destination, 'resource.txt'), 'project change');
   assert.equal(await inspect(first, skill), 'modified');
   const moved = path.join(base, 'moved');
   await fs.rename(destination, moved);
@@ -65,7 +65,7 @@ test('cancellation, write errors and competing installs leave only one complete 
   await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, () => {
     if (++checkpoints === 2) {
       const [staging] = readdirSync(root);
-      writeFileSync(path.join(root, staging, 'resource.txt'), 'archivo que bloquea la escritura');
+      writeFileSync(path.join(root, staging, 'resource.txt'), 'file that blocks copying');
     }
   }), { code: 'EEXIST' });
   assert.equal(await entry(destination), undefined);
@@ -82,12 +82,12 @@ test('cancellation, write errors and competing installs leave only one complete 
 
 test('destination publishing preserves occupied directories and blocks unsafe paths', async t => {
   const { root, source, catalog, destination, skill } = await fixture(t);
-  await assert.rejects(install(catalog, root, '../skills', skill.id, destination, check), /relativa/);
+  await assert.rejects(install(catalog, root, '../skills', skill.id, destination, check), /relative path/);
   await fs.mkdir(destination, { recursive: true });
   const identity = identityOf(await entry(destination));
-  await assert.rejects(publishDirectory(source, destination), /ocupado/);
+  await assert.rejects(publishDirectory(source, destination), /occupied/);
   assert.equal(identityOf(await entry(destination)), identity);
-  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /ocupado/);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /occupied/);
 });
 
 test('a linked destination ancestor and linked origin resources cannot escape the allowed trees', async t => {
@@ -97,11 +97,11 @@ test('a linked destination ancestor and linked origin resources cannot escape th
   const type = process.platform === 'win32' ? 'junction' : 'dir';
   const agent = path.join(root, '.agents');
   await fs.symlink(outside, agent, type);
-  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /enlace/);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /link/);
   assert.deepEqual(await fs.readdir(outside), []);
   await fs.unlink(agent);
   await fs.symlink(outside, path.join(source, 'linked'), type);
-  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /enlace/);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /link/);
   assert.equal(await entry(destination), undefined);
 });
 
@@ -124,22 +124,22 @@ test('reconciliation adopts a published directory after a journaled interruption
 
 test('withdrawal requires verified backup of edits and affects only the selected project', async t => {
   const { base, root, second, source, catalog, skill, destination } = await fixture(t);
-  const other = destinationFor(second, defaultPath, 'revisar');
+  const other = destinationFor(second, defaultPath, 'review');
   await install(catalog, root, defaultPath, skill.id, destination, check);
   await install(catalog, second, defaultPath, skill.id, other, check);
   const [record, recordB] = (await catalog.read()).installations!;
-  await fs.writeFile(path.join(destination, 'added.txt'), 'edición');
-  await assert.rejects(withdraw(catalog, record), /respaldo/);
+  await fs.writeFile(path.join(destination, 'added.txt'), 'edit');
+  await assert.rejects(withdraw(catalog, record), /Back it up/);
   await fs.mkdir(path.join(base, 'occupied'));
-  await assert.rejects(withdraw(catalog, record, { parent: base, name: 'occupied', excluded: [] }), /ya existe/);
+  await assert.rejects(withdraw(catalog, record, { parent: base, name: 'occupied', excluded: [] }), /already exists/);
   const skills = path.dirname(destination);
-  await assert.rejects(withdraw(catalog, record, { parent: skills, name: 'backup', excluded: [] }), /separado/);
+  await assert.rejects(withdraw(catalog, record, { parent: skills, name: 'backup', excluded: [] }), /separate/);
   const projectHash = await fingerprint(destination);
   await withdraw(catalog, record, { parent: base, name: 'backup', excluded: [] });
   assert.equal(await entry(destination), undefined);
   assert.equal(await fingerprint(path.join(base, 'backup')), projectHash);
   assert.equal(await inspect(recordB, skill), 'installed');
-  assert.equal(await fs.readFile(path.join(source, 'resource.txt'), 'utf8'), 'recurso');
+  assert.equal(await fs.readFile(path.join(source, 'resource.txt'), 'utf8'), 'resource');
   assert.equal((await catalog.read()).installations!.length, 1);
 });
 
@@ -150,7 +150,7 @@ test('withdrawal preserves substitutions and works after the favorite is deleted
   const moved = path.join(base, 'moved');
   await fs.rename(destination, moved);
   await fs.cp(moved, destination, { recursive: true });
-  await assert.rejects(withdraw(catalog, record), /conflicto/);
+  await assert.rejects(withdraw(catalog, record), /conflict/);
   assert.equal(await fingerprint(destination), await fingerprint(moved));
   await fs.rm(destination, { recursive: true });
   await fs.rename(moved, destination);
@@ -173,19 +173,19 @@ test('recovery restores a withdrawal interrupted after moving the directory', as
 
 test('private drafts survive a restart, install with resources and can be deleted separately', async t => {
   const { root, catalog } = await fixture(t);
-  const draft = await createDraft(catalog, null, 'Revisión de formularios');
+  const draft = await createDraft(catalog, null, 'Café Form Review');
   assert.equal(draft.origin.kind, 'created');
-  assert.match((await readSkill(draft.origin.directory)).problem!, /descripción/);
+  assert.match((await readSkill(draft.origin.directory)).problem!, /description/);
   const restarted = new Catalog(catalog.directory);
   assert.deepEqual((await restarted.read()).skills.find(skill => skill.id === draft.id), draft);
-  const name = 'revision-de-formularios';
-  await fs.writeFile(path.join(draft.origin.directory, 'SKILL.md'), manifest.replace('name: revisar', `name: ${name}`));
-  await fs.writeFile(path.join(draft.origin.directory, 'adjunto.txt'), 'recurso privado');
+  const name = 'cafe-form-review';
+  await fs.writeFile(path.join(draft.origin.directory, 'SKILL.md'), manifest.replace('name: review', `name: ${name}`));
+  await fs.writeFile(path.join(draft.origin.directory, 'attachment.txt'), 'private resource');
   const destination = destinationFor(root, defaultPath, name);
   await install(restarted, root, defaultPath, draft.id, destination, check);
   await deleteFavorite(restarted, draft);
   assert.equal(await entry(draft.origin.directory), undefined);
-  assert.equal(await fs.readFile(path.join(destination, 'adjunto.txt'), 'utf8'), 'recurso privado');
+  assert.equal(await fs.readFile(path.join(destination, 'attachment.txt'), 'utf8'), 'private resource');
   const [record] = (await restarted.read()).installations!;
   await withdraw(restarted, record);
   assert.equal(await entry(destination), undefined);

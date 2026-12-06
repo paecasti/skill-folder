@@ -11,7 +11,7 @@ import { defaultSkillsPath, destinationFor, install } from '../src/installations
 const revision = '1'.repeat(40);
 const tree = '2'.repeat(40);
 const nested = '3'.repeat(40);
-const manifest = '---\nname: revisar\ndescription: Revisar formularios\n---\nLee el formulario.\n';
+const manifest = '---\nname: review\ndescription: Review forms\n---\nRead the form.\n';
 
 function blob(file: string, text: string) {
   const bytes = Buffer.from(text);
@@ -25,8 +25,8 @@ test('GitHub import selects a skill, verifies revision files and installs withou
   const root = path.join(base, 'project');
   await fs.mkdir(root);
   const catalog = new Catalog(path.join(base, 'private'));
-  const entries = [blob('web/SKILL.md', manifest), blob('web/assets/recurso.txt', 'recurso'), blob('other/SKILL.md', manifest)];
-  const files = new Map([['web/SKILL.md', manifest], ['web/assets/recurso.txt', 'recurso'], ['other/SKILL.md', manifest]]);
+  const entries = [blob('web/SKILL.md', manifest), blob('web/assets/resource.txt', 'resource'), blob('other/SKILL.md', manifest)];
+  const files = new Map([['web/SKILL.md', manifest], ['web/assets/resource.txt', 'resource'], ['other/SKILL.md', manifest]]);
   let online = true;
   let corrupt = false;
   const github = new GitHub(async input => {
@@ -36,7 +36,7 @@ test('GitHub import selects a skill, verifies revision files and installs withou
       const name = url.pathname.split('/').slice(4).join('/');
       assert.equal(url.pathname.split('/')[3], revision);
       const file = files.get(name);
-      return new Response(corrupt && name.endsWith('.txt') ? 'incorrecto' : file, { status: file ? 200 : 404 });
+      return new Response(corrupt && name.endsWith('.txt') ? 'corrupt' : file, { status: file ? 200 : 404 });
     }
     if (url.pathname.endsWith('/repo')) return Response.json({ default_branch: 'main', private: false });
     if (url.pathname.endsWith('/commits/main') || url.pathname.endsWith('/commits/feature%2Ftest')) {
@@ -56,20 +56,20 @@ test('GitHub import selects a skill, verifies revision files and installs withou
   assert.deepEqual((await github.scan(`${url}/tree/feature/test/web`)).folders, ['web']);
   const metadata = await github.preview(source, 'web');
   corrupt = true;
-  await assert.rejects(github.save(catalog, null, source, 'web', metadata), /no coincide/);
+  await assert.rejects(github.save(catalog, null, source, 'web', metadata), /does not match/);
   assert.deepEqual((await catalog.read()).skills, []);
   assert.deepEqual(await fs.readdir(path.join(catalog.directory, 'content')), []);
   corrupt = false;
   const favorite = await github.save(catalog, null, source, 'web', metadata);
   assert.deepEqual(favorite.origin, { kind: 'github', directory: favorite.origin.directory, repository: url, folder: 'web', revision });
   online = false;
-  const destination = destinationFor(root, defaultSkillsPath, 'revisar');
+  const destination = destinationFor(root, defaultSkillsPath, 'review');
   await install(new Catalog(catalog.directory), root, defaultSkillsPath, favorite.id, destination, () => {});
-  assert.equal(await fs.readFile(path.join(destination, 'assets', 'recurso.txt'), 'utf8'), 'recurso');
+  assert.equal(await fs.readFile(path.join(destination, 'assets', 'resource.txt'), 'utf8'), 'resource');
 });
 
 test('GitHub locators accept only GitHub repository and folder URLs', () => {
   assert.deepEqual(parseGitHubUrl('https://github.com/example/repo.git'), { owner: 'example', repo: 'repo', tree: [] });
-  assert.throws(() => parseGitHubUrl('https://github.com.evil.test/example/repo'), /público/);
-  assert.throws(() => parseGitHubUrl('https://github.com/example/repo/blob/main/SKILL.md'), /público/);
+  assert.throws(() => parseGitHubUrl('https://github.com.evil.test/example/repo'), /public/);
+  assert.throws(() => parseGitHubUrl('https://github.com/example/repo/blob/main/SKILL.md'), /public/);
 });

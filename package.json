@@ -1,7 +1,7 @@
 {
   "name": "pluginskills",
   "displayName": "PluginSkills",
-  "description": "Biblioteca personal de skills para instalar por proyecto.",
+  "description": "A personal library of skills you can install per project.",
   "version": "0.1.0",
   "publisher": "pluginskills",
   "private": true,
@@ -46,165 +46,165 @@
       "pluginSkills": [
         {
           "id": "pluginSkills.library",
-          "name": "Mi biblioteca",
+          "name": "My Library",
           "icon": "media/library.svg"
         },
         {
           "id": "pluginSkills.project",
-          "name": "En este proyecto"
+          "name": "In This Project"
         }
       ]
     },
     "viewsWelcome": [
       {
         "view": "pluginSkills.library",
-        "contents": "Tu biblioteca de skills está vacía.\n[Añadir skill](command:pluginSkills.addSkill)"
+        "contents": "Your skill library is empty.\n[Add Skill](command:pluginSkills.addSkill)"
       },
       {
         "view": "pluginSkills.project",
-        "contents": "Abre una carpeta local para instalar skills.\n[Abrir carpeta…](command:vscode.openFolder)",
+        "contents": "Open a local folder to install skills.\n[Open Folder…](command:vscode.openFolder)",
         "when": "!pluginSkills.hasProject"
       },
       {
         "view": "pluginSkills.project",
-        "contents": "Este proyecto no tiene instalaciones de PluginSkills.",
+        "contents": "This project has no skills installed by PluginSkills.",
         "when": "pluginSkills.hasProject && !pluginSkills.projectNeedsSelection"
       },
       {
         "view": "pluginSkills.project",
         "when": "pluginSkills.projectNeedsSelection",
-        "contents": "Elige la raíz que quieres consultar.\n[Seleccionar proyecto](command:pluginSkills.selectProject)"
+        "contents": "Choose a project root to see its installed skills.\n[Select Project](command:pluginSkills.selectProject)"
       }
     ],
     "commands": [
       {
         "command": "pluginSkills.addSkill",
-        "title": "Añadir skill",
+        "title": "Add Skill",
         "category": "PluginSkills",
         "icon": "$(add)"
       },
       {
         "command": "pluginSkills.newCategory",
-        "title": "Nueva carpeta en la raíz",
+        "title": "New Folder",
         "category": "PluginSkills",
         "icon": "$(new-folder)"
       },
       {
         "command": "pluginSkills.newSubcategory",
-        "title": "Nueva subcarpeta",
+        "title": "New Subfolder",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.search",
-        "title": "Buscar en mi biblioteca",
+        "title": "Search My Library",
         "category": "PluginSkills",
         "icon": "$(search)"
       },
       {
         "command": "pluginSkills.clearSearch",
-        "title": "Limpiar búsqueda",
+        "title": "Clear Search",
         "category": "PluginSkills",
         "icon": "$(clear-all)"
       },
       {
         "command": "pluginSkills.refresh",
-        "title": "Refrescar PluginSkills",
+        "title": "Refresh PluginSkills",
         "category": "PluginSkills",
         "icon": "$(refresh)"
       },
       {
         "command": "pluginSkills.link",
-        "title": "Vincular carpeta local",
+        "title": "Link Local Folder",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.renameCategory",
-        "title": "Renombrar carpeta",
+        "title": "Rename Folder",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.moveCategory",
-        "title": "Mover carpeta a…",
+        "title": "Move Folder to…",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.deleteCategory",
-        "title": "Eliminar carpeta",
+        "title": "Delete Folder",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.edit",
-        "title": "Editar",
+        "title": "Edit",
         "category": "PluginSkills",
         "icon": "$(edit)"
       },
       {
         "command": "pluginSkills.details",
-        "title": "Ver detalles",
+        "title": "View Details",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.relink",
-        "title": "Volver a vincular",
+        "title": "Relink Folder",
         "category": "PluginSkills",
         "icon": "$(link)"
       },
       {
         "command": "pluginSkills.renameSkill",
-        "title": "Renombrar título",
+        "title": "Rename Skill",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.addMembership",
-        "title": "Añadir también a…",
+        "title": "Also Add to…",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.moveMembership",
-        "title": "Mover a…",
+        "title": "Move to…",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.removeMembership",
-        "title": "Quitar de esta carpeta",
+        "title": "Remove from This Folder",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.deleteSkill",
-        "title": "Eliminar de la biblioteca",
+        "title": "Delete from Library",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.install",
-        "title": "Instalar",
+        "title": "Install",
         "category": "PluginSkills",
         "icon": "$(cloud-download)"
       },
       {
         "command": "pluginSkills.selectProject",
-        "title": "Seleccionar proyecto",
+        "title": "Select Project",
         "category": "PluginSkills",
         "icon": "$(folder-opened)"
       },
       {
         "command": "pluginSkills.withdraw",
-        "title": "Retirar del proyecto",
+        "title": "Remove from Project",
         "category": "PluginSkills",
         "icon": "$(remove)"
       },
       {
         "command": "pluginSkills.create",
-        "title": "Crear localmente",
+        "title": "Create Locally",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.reveal",
-        "title": "Mostrar carpeta de la skill",
+        "title": "Show Skill Folder",
         "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.importGitHub",
-        "title": "Importar desde GitHub",
+        "title": "Import from GitHub",
         "category": "PluginSkills"
       }
     ],
@@ -402,7 +402,7 @@
           "type": "string",
           "default": ".agents/skills",
           "scope": "resource",
-          "description": "Ruta relativa donde PluginSkills instala copias en la raíz del proyecto."
+          "description": "Path relative to the project root where PluginSkills installs skills."
         }
       }
     }

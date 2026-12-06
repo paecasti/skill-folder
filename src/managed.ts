@@ -8,7 +8,7 @@ import { validInstallationName } from './manifest';
 export function draftName(title: string): string {
   const slug = title.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
     .replace(/[^a-z0-9]+/gu, '-').replace(/^-|-$/gu, '').slice(0, 64).replace(/-$/u, '');
-  return validInstallationName(slug) ? slug : 'mi-skill';
+  return validInstallationName(slug) ? slug : 'my-skill';
 }
 
 export async function addManaged(
@@ -27,7 +27,7 @@ export async function addManaged(
   const identity = identityOf(await entry(directory));
   if (!identity) {
     await fs.rmdir(directory);
-    throw new Error('No se pudo identificar el directorio asignado a la skill.');
+    throw new Error('Could not verify the folder allocated to this skill.');
   }
   const skill: Skill = { id, ...metadata(directory), categories: category ? [category] : [] };
   try {
@@ -47,8 +47,8 @@ export async function addManaged(
 
 export function createDraft(catalog: Catalog, category: string | null, proposedTitle: string): Promise<Skill> {
   const title = proposedTitle.trim();
-  if (!title) throw new Error('Escribe un título para la skill.');
-  const markdown = `---\nname: ${draftName(title)}\ndescription: ""\n---\n\n<!-- Escribe aquí las instrucciones para el agente. -->\n`;
+  if (!title) throw new Error('Enter a title for the skill.');
+  const markdown = `---\nname: ${draftName(title)}\ndescription: ""\n---\n\n<!-- Write instructions for the agent here. -->\n`;
   return addManaged(catalog, category, directory => ({ title, origin: { kind: 'created', directory } }),
     async directory => { await fs.writeFile(path.join(directory, 'SKILL.md'), markdown, { flag: 'wx' }); });
 }
@@ -57,7 +57,7 @@ export async function deleteFavorite(catalog: Catalog, selected: Skill): Promise
   await catalog.update(async (data, save) => {
     const skill = getSkill(data, selected.id);
     if (skill.origin.kind !== selected.origin.kind || !samePath(skill.origin.directory, selected.origin.directory)) {
-      throw new Error('Cambió el origen de la favorita. Vuelve a seleccionarla.');
+      throw new Error('The source of the library entry changed. Select it again.');
     }
     const directory = skill.origin.directory;
     if (skill.origin.kind === 'linked') {
@@ -66,11 +66,11 @@ export async function deleteFavorite(catalog: Catalog, selected: Skill): Promise
     }
     const root = await fs.realpath(catalog.directory);
     const parent = path.join(root, 'content');
-    if (!samePath(directory, path.join(parent, skill.id))) throw new Error('El directorio no pertenece a la biblioteca.');
+    if (!samePath(directory, path.join(parent, skill.id))) throw new Error('This folder is outside the managed library storage.');
     await checkedDirectory(root, parent);
     const stat = await entry(directory);
     const identity = identityOf(stat);
-    if (stat && !identity) throw new Error('No se pudo verificar el directorio de la skill.');
+    if (stat && !identity) throw new Error('Could not verify the skill folder.');
     data.skills = data.skills.filter(item => item.id !== skill.id);
     await save();
     if (identity) await cleanStaging(directory, identity);

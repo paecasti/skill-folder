@@ -95,13 +95,13 @@ export class Catalog {
 
 export function getCategory(data: CatalogData, id: string): Category {
   const category = data.categories.find(entry => entry.id === id);
-  if (!category) throw new Error('La carpeta ya no está en la biblioteca.');
+  if (!category) throw new Error('This folder is no longer in the library.');
   return category;
 }
 
 export function getSkill(data: CatalogData, id: string): Skill {
   const skill = data.skills.find(entry => entry.id === id);
-  if (!skill) throw new Error('La skill ya no está en la biblioteca.');
+  if (!skill) throw new Error('This skill is no longer in the library.');
   return skill;
 }
 
@@ -118,12 +118,12 @@ export function categoryBranch(data: CatalogData, id: string): Set<string> {
 export function saveCategory(data: CatalogData, category: Category): void {
   if (category.parent !== null) getCategory(data, category.parent);
   if (category.parent !== null && categoryBranch(data, category.id).has(category.parent)) {
-    throw new Error('Selecciona una carpeta fuera de esta rama.');
+    throw new Error('Choose a folder outside this branch.');
   }
-  if (!category.name.trim()) throw new Error('Escribe un nombre para la carpeta.');
+  if (!category.name.trim()) throw new Error('Enter a folder name.');
   if (data.categories.some(entry => entry.id !== category.id && entry.parent === category.parent &&
     entry.name.localeCompare(category.name, 'es', { sensitivity: 'base' }) === 0)) {
-    throw new Error('Ya existe una carpeta con ese nombre en este nivel.');
+    throw new Error('A folder with that name already exists at this level.');
   }
   data.categories = data.categories.filter(entry => entry.id !== category.id);
   data.categories.push(category);

@@ -12,12 +12,12 @@ export const defaultSkillsPath = '.agents/skills';
 
 export function skillsDirectory(root: string, configured: string): string {
   const segments = configured.split(/[/\\]/u);
-  if (!segments.every(portableSegment)) throw new Error('Configura una ruta relativa válida para las skills del proyecto.');
+  if (!segments.every(portableSegment)) throw new Error('Configure a valid relative path for project skills.');
   return path.join(root, ...segments);
 }
 
 export function destinationFor(root: string, configured: string, name: string): string {
-  if (!validInstallationName(name)) throw new Error('El nombre de instalación no es válido.');
+  if (!validInstallationName(name)) throw new Error('The installation name is invalid.');
   return path.join(skillsDirectory(root, configured), name);
 }
 
@@ -61,7 +61,7 @@ async function recoverPending(data: CatalogData, root?: string): Promise<void> {
       const heldEntry = await entry(held);
       if (heldEntry) {
         if (identityOf(await entry(directory)) !== identity || identityOf(heldEntry) !== record.identity || await entry(record.destination)) {
-          throw new Error(`No se pudo restaurar la retirada interrumpida. La copia original sigue en ${held}.`);
+          throw new Error(`Could not undo the interrupted removal. The original copy remains at ${held}.`);
         }
         await publishDirectory(held, record.destination);
       }
@@ -85,7 +85,7 @@ async function recoverPending(data: CatalogData, root?: string): Promise<void> {
 
 function assertTemporary(root: string, directory: string): void {
   if (!samePath(path.dirname(directory), root) || !path.basename(directory).startsWith('.pluginskills-')) {
-    throw new Error('La ruta temporal registrada no es válida.');
+    throw new Error('The recorded temporary path is invalid.');
   }
 }
 
@@ -102,9 +102,9 @@ export interface Backup {
 }
 
 async function saveBackup(record: Installation, data: CatalogData, backup: Backup, hash: string): Promise<void> {
-  if (!portableSegment(backup.name)) throw new Error('Escribe un nombre de carpeta válido para el respaldo.');
+  if (!portableSegment(backup.name)) throw new Error('Enter a valid name for the backup folder.');
   const parent = await fs.realpath(backup.parent);
-  if (!samePath(parent, backup.parent)) throw new Error('El destino del respaldo cambió.');
+  if (!samePath(parent, backup.parent)) throw new Error('The backup destination has changed.');
   const destination = path.join(parent, backup.name);
   const excluded = [record.destination, ...backup.excluded,
     ...(data.installations ?? []).map(item => path.dirname(item.destination)),
@@ -113,22 +113,22 @@ async function saveBackup(record: Installation, data: CatalogData, backup: Backu
   const discoveryPath = components.some((name, index) => components[index + 1] === 'skills' &&
     ['.agents', '.claude', '.codex', '.github', '.cursor', '.copilot'].includes(name));
   if (discoveryPath || excluded.some(directory => overlaps(directory, destination))) {
-    throw new Error('Elige un respaldo separado del origen, el destino y las rutas de skills.');
+    throw new Error('Choose a backup location separate from the source, destination, and skill discovery paths.');
   }
-  if (await entry(destination)) throw new Error(`La carpeta de respaldo ya existe: ${destination}`);
+  if (await entry(destination)) throw new Error(`The backup folder already exists. ${destination}`);
   const staging = await fs.mkdtemp(path.join(parent, '.pluginskills-'));
   const identity = identityOf(await entry(staging));
   if (!identity) {
     await fs.rmdir(staging);
-    throw new Error('No se pudo identificar la carpeta temporal del respaldo.');
+    throw new Error('Could not verify the temporary backup folder.');
   }
   try {
     const copied = await fingerprint(record.destination, undefined, staging);
     const verified = await fingerprint(staging);
-    if (copied !== hash || verified !== hash) throw new Error('La instalación cambió durante el respaldo.');
+    if (copied !== hash || verified !== hash) throw new Error('The installed copy changed during backup.');
     await publishDirectory(staging, destination);
     if (identityOf(await entry(destination)) !== identity || await fingerprint(destination) !== hash) {
-      throw new Error('No se pudo verificar el respaldo. La instalación se conserva.');
+      throw new Error('Could not verify the backup. The installed copy was kept.');
     }
   } finally {
     await cleanStaging(staging, identity);
@@ -139,20 +139,20 @@ export async function withdraw(catalog: Catalog, selected: Installation, backup?
   await catalog.update(async (data, save) => {
     await recoverPending(data, selected.root);
     const record = data.installations?.find(item => samePath(item.destination, selected.destination) && item.identity === selected.identity);
-    if (!record) throw new Error('La instalación seleccionada cambió. Refresca antes de retirar.');
+    if (!record) throw new Error('The selected installation changed. Refresh before removing it.');
     if (data.skills.some(skill => overlaps(skill.origin.directory, record.destination))) {
-      throw new Error('La instalación se solapa con el origen de una favorita.');
+      throw new Error('The installed copy overlaps with a source folder in the library.');
     }
     await checkedDirectory(record.root, path.dirname(record.destination));
-    if (identityOf(await entry(record.destination)) !== record.identity) throw new Error('Destino en conflicto. Se conserva la carpeta.');
+    if (identityOf(await entry(record.destination)) !== record.identity) throw new Error('Destination conflict. The folder was kept.');
     const hash = await fingerprint(record.destination);
-    if (hash !== record.fingerprint && !backup) throw new Error('La instalación contiene cambios. Guarda un respaldo para retirarla.');
+    if (hash !== record.fingerprint && !backup) throw new Error('The installed copy has changes. Back it up before removing it.');
     if (backup) await saveBackup(record, data, backup, hash);
     const holding = await fs.mkdtemp(path.join(record.root, '.pluginskills-'));
     const identity = identityOf(await entry(holding));
     if (!identity) {
       await fs.rmdir(holding);
-      throw new Error('No se pudo identificar la carpeta temporal de retirada.');
+      throw new Error('Could not verify the temporary removal folder.');
     }
     const held = path.join(holding, 'skill');
     let moved = false;
@@ -162,12 +162,12 @@ export async function withdraw(catalog: Catalog, selected: Installation, backup?
       await checkedDirectory(record.root, path.dirname(record.destination));
       const current = await entry(record.destination);
       if (identityOf(current) !== record.identity || current?.dev !== (await entry(holding))?.dev) {
-        throw new Error('Destino en conflicto. Se conserva la carpeta.');
+        throw new Error('Destination conflict. The folder was kept.');
       }
       await publishDirectory(record.destination, held);
       moved = true;
       if (identityOf(await entry(held)) !== record.identity || await fingerprint(held) !== hash) {
-        throw new Error('La instalación cambió durante la retirada.');
+        throw new Error('The installed copy changed during removal.');
       }
       removeRecord(data, record);
       await save();
@@ -177,7 +177,7 @@ export async function withdraw(catalog: Catalog, selected: Installation, backup?
           await checkedDirectory(record.root, path.dirname(record.destination));
           await publishDirectory(held, record.destination);
         } catch {
-          throw new Error(`No se pudo restaurar la ruta. La carpeta retirada se conserva en ${held}.`);
+          throw new Error(`Could not restore the original path. The removed folder is preserved at ${held}.`);
         }
       }
       await cleanStaging(holding, identity);
@@ -201,24 +201,24 @@ export async function install(
     if (manifest.problem) throw new Error(manifest.problem);
     const name = skill.installationName || manifest.name;
     const destination = destinationFor(root, configured, name);
-    if (!samePath(destination, expected)) throw new Error('Cambió el destino. Vuelve a elegir la instalación.');
+    if (!samePath(destination, expected)) throw new Error('The destination changed. Start the installation again.');
     const parent = path.dirname(destination);
     await checkedDirectory(root, parent);
     const source = await fs.realpath(skill.origin.directory);
-    if (!samePath(source, skill.origin.directory)) throw new Error('Cambió la ruta efectiva del origen. Vuelve a vincular la carpeta.');
-    if (overlaps(source, destination)) throw new Error('El origen y el destino se solapan.');
-    if (await entry(destination)) throw new Error(`Destino ocupado: ${destination}`);
+    if (!samePath(source, skill.origin.directory)) throw new Error('The resolved source path changed. Relink the folder.');
+    if (overlaps(source, destination)) throw new Error('The source and destination overlap.');
+    if (await entry(destination)) throw new Error(`Destination occupied. ${destination}`);
     const previous = data.installations?.find(record => samePath(record.destination, destination));
     if (previous) removeRecord(data, previous);
     const staging = await fs.mkdtemp(path.join(root, '.pluginskills-'));
     const stageIdentity = identityOf(await entry(staging));
     if (!stageIdentity) {
       await fs.rmdir(staging);
-      throw new Error('No se pudo identificar con fiabilidad el directorio temporal.');
+      throw new Error('Could not reliably verify the identity of the temporary folder.');
     }
     if (overlaps(source, staging) || overlaps(parent, staging)) {
       await cleanStaging(staging, stageIdentity);
-      throw new Error('La copia requiere una carpeta temporal separada del origen y del destino.');
+      throw new Error('Copying requires a temporary folder separate from the source and destination.');
     }
     const record: Installation = {
       root, destination, skillId, title: skillTitle(skill, manifest),
@@ -232,18 +232,18 @@ export async function install(
       record.fingerprint = await fingerprint(staging, check);
       const stagedManifest = await readSkill(staging);
       if (sourceHash !== record.fingerprint || stagedManifest.problem || stagedManifest.name !== manifest.name) {
-        throw new Error('El origen cambió durante la copia. Vuelve a instalar.');
+        throw new Error('The source changed during copying. Try installing again.');
       }
       await save();
       check();
       await checkedDirectory(root, parent, true);
       if ((await entry(staging))?.dev !== (await entry(parent))?.dev) {
-        throw new Error('La carpeta temporal y el destino deben estar en el mismo volumen.');
+        throw new Error('The temporary folder and destination must be on the same volume.');
       }
       await publishDirectory(staging, destination);
       published = true;
       if (identityOf(await entry(destination)) !== record.identity) {
-        throw new Error('No se pudo verificar la identidad del directorio publicado.');
+        throw new Error('Could not verify the identity of the installed folder.');
       }
       skill.installationName ??= name;
       delete record.staging;

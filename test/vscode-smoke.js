@@ -5,7 +5,7 @@ const vscode = require('vscode');
 
 async function run() {
   const extension = vscode.extensions.getExtension('pluginskills.pluginskills');
-  assert.ok(extension, 'PluginSkills debe estar disponible como extensión de desarrollo.');
+  assert.ok(extension, 'PluginSkills must be available as a development extension.');
   await extension.activate();
 
   for (const id of ['library', 'project']) {
