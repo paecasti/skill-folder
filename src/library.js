@@ -142,12 +142,15 @@ function registerLibrary(context, catalog, library, view, refresh) {
     view.description = undefined;
     library.refresh();
   });
-  command('newCategory', async node => {
-    const name = (await vscode.window.showInputBox({ prompt: 'Nombre de la carpeta' }))?.trim();
+  async function createCategory(parent, prompt) {
+    const name = (await vscode.window.showInputBox({ prompt }))?.trim();
     if (!name) return;
-    await catalog.update(data => saveCategory(data, { id: randomUUID(), parent: node?.id ?? null, name }));
+    await catalog.update(data => saveCategory(data, { id: randomUUID(), parent, name }));
     refresh();
-  });
+  }
+
+  command('newCategory', () => createCategory(null, 'Nombre de la carpeta en la raíz de Mi biblioteca'));
+  command('newSubcategory', node => createCategory(node.id, `Nombre de la subcarpeta dentro de «${node.name}»`));
   command('renameCategory', async node => {
     const name = (await vscode.window.showInputBox({ prompt: 'Nombre de la carpeta', value: node.name }))?.trim();
     if (!name) return;

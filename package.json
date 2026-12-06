@@ -85,9 +85,14 @@
       },
       {
         "command": "pluginSkills.newCategory",
-        "title": "Nueva carpeta",
+        "title": "Nueva carpeta en la raíz",
         "category": "PluginSkills",
         "icon": "$(new-folder)"
+      },
+      {
+        "command": "pluginSkills.newSubcategory",
+        "title": "Nueva subcarpeta",
+        "category": "PluginSkills"
       },
       {
         "command": "pluginSkills.search",
@@ -248,7 +253,7 @@
           "group": "inline"
         },
         {
-          "command": "pluginSkills.newCategory",
+          "command": "pluginSkills.newSubcategory",
           "when": "view == pluginSkills.library && viewItem == pluginSkillsCategory",
           "group": "1_folder@1"
         },
@@ -325,7 +330,7 @@
       ],
       "commandPalette": [
         {
-          "command": "pluginSkills.newCategory",
+          "command": "pluginSkills.newSubcategory",
           "when": "false"
         },
         {
