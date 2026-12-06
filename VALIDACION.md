@@ -2,6 +2,8 @@
 
 Se ejecutó `npm test` en Windows. Compiló la extensión y pasaron 14 pruebas. La ejecución con la API pública de GitHub buscó una carpeta, leyó su manifiesto, guardó la revisión y después instaló esa copia desde el catálogo local. [Skill usada para la importación en vivo](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/doc-coauthoring)
 
+El usuario confirmó el recorrido manual en VS Code con un proyecto local. Creó y completó un borrador, encontró la skill por descripción, la instaló y abrió la copia desde el Explorador para editarla. Después guardó un respaldo y retiró la copia desde PluginSkills.
+
 ## Criterios de la especificación
 
 | Criterio | Resultado |
@@ -19,7 +21,7 @@ Se ejecutó `npm test` en Windows. Compiló la extensión y pasaron 14 pruebas. 
 | Instalar la versión guardada del origen y sus recursos | Verificada la copia y la comparación con el original editado. |
 | Volver a vincular un origen movido y conservar su identidad | Implementado conservando el ID y las pertenencias. Falta repetir el recorrido desde el árbol. |
 | Retirar solo de A después de instalar también en B | Verificado en disco. B y el original se conservan. |
-| Retirar una copia editada solo tras verificar el respaldo | Verificado. Se conservaron la copia ante conflicto y el contenido local en un respaldo nuevo. Falta probar el cuadro de cancelación. |
+| Retirar una copia editada solo tras verificar el respaldo | Verificado en disco y confirmado en el recorrido manual de VS Code. Falta probar el cuadro de cancelación. |
 | Instalar una importación después de desconectar la red | Verificado con un servidor simulado que se desactiva tras guardar la revisión. |
 | Confirmar la eliminación de contenido gestionado y conservar el origen vinculado | Verificadas la eliminación aislada del borrador y la retirada posterior de su copia. Falta comprobar la confirmación y su cancelación en VS Code. |
 | Detectar una carpeta sustituta con contenido idéntico | Verificado con dos directorios de huella idéntica e identidades distintas. La retirada dejó ambos directorios disponibles. |
