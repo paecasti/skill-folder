@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { getSkill } = require('./catalog');
-const { codexChatLink } = require('./codex-chat');
+const { openSkillChat } = require('./chat');
 const { entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
 const { defaultSkillsPath, destinationFor, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
 const { readSkill } = require('./manifest');
@@ -127,10 +127,7 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
       (lastChatOpen.pending || launch.startedAt - lastChatOpen.startedAt < 1_000)) return;
     lastChatOpen = launch;
     try {
-      const link = await codexChatLink(catalog, node.record);
-      // The string form preserves the encoded query through VS Code's external opener.
-      const opened = await vscode.env.openExternal(link);
-      if (!opened) throw new Error('Could not open Codex. Check that the desktop app is installed.');
+      await openSkillChat(catalog, node.record, vscode);
     } finally {
       launch.pending = false;
     }

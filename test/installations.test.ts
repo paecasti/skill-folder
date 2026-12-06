@@ -5,7 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, TestContext } from 'node:test';
 import { Catalog } from '../src/catalog';
-import { codexChatLink } from '../src/codex-chat';
+import { openSkillChat } from '../src/chat';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
 import { destinationFor, inspect, install, reconcile, withdraw } from '../src/installations';
 import { createDraft, deleteFavorite } from '../src/managed';
@@ -14,6 +14,12 @@ import { readSkill } from '../src/manifest';
 const manifest = '---\nname: review\ndescription: Review forms.\n---\nRead the form.\n';
 const defaultPath = '.agents/skills';
 const check = () => {};
+
+function editorChat(version = '1.149.0') {
+  const calls: unknown[][] = [];
+  const editor = { version, commands: { executeCommand: async (...args: unknown[]) => { calls.push(args); } } };
+  return { editor, calls };
+}
 
 async function fixture(t: TestContext) {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-install-'));
@@ -49,26 +55,32 @@ test('projects get separate, verified copies and directory substitutions are con
   await fs.cp(moved, destination, { recursive: true });
   assert.equal(await fingerprint(moved), await fingerprint(destination));
   assert.equal(await inspect(first, skill), 'conflict');
-  await assert.rejects(codexChatLink(catalog, first), /Could not verify the installation/);
+  const { editor, calls } = editorChat();
+  await assert.rejects(openSkillChat(catalog, first, editor), /Could not verify the installation/);
+  assert.deepEqual(calls, []);
   assert.equal(await inspect(secondRecord, skill), 'updated');
   await fs.rm(destination, { recursive: true });
   assert.equal(await inspect(first, skill), 'available');
 });
 
-test('opening a skill in Codex prepares a new chat in the installed project', async t => {
-  const { base, source, catalog, skill } = await fixture(t);
-  const project = path.join(base, 'Café & notes #2 + drafts');
-  await fs.mkdir(project);
-  const destination = destinationFor(project, defaultPath, 'review');
-  await install(catalog, project, defaultPath, skill.id, destination, check);
+test('opening a skill starts a new VS Code chat with an unsent invocation of the installed copy', async t => {
+  const { root, source, destination, catalog, skill } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
   const [record] = (await catalog.read()).installations!;
   await fs.writeFile(path.join(source, 'SKILL.md'), manifest.replace('name: review', 'name: updated-source'));
   await fs.writeFile(path.join(destination, 'resource.txt'), 'edited in project');
-  const url = new URL(await codexChatLink(catalog, record));
-  assert.equal(`${url.protocol}//${url.host}${url.pathname}`, 'codex://threads/new');
-  assert.deepEqual(Object.fromEntries(url.searchParams), { path: project, prompt: '$review' });
+  const { editor, calls } = editorChat();
+  await openSkillChat(catalog, record, editor);
+  assert.deepEqual(calls, [
+    ['workbench.action.chat.open'],
+    ['workbench.action.chat.newChat', { agentMode: true, inputValue: '/review ', isPartialQuery: true }],
+  ]);
+  const older = editorChat('1.108.0');
+  await assert.rejects(openSkillChat(catalog, record, older.editor), /requires VS Code 1\.109/);
+  assert.deepEqual(older.calls, []);
   await fs.writeFile(path.join(destination, 'SKILL.md'), 'Incomplete skill');
-  await assert.rejects(codexChatLink(catalog, record), /missing its YAML front matter/);
+  await assert.rejects(openSkillChat(catalog, record, editor), /missing its YAML front matter/);
+  assert.equal(calls.length, 2);
 });
 
 test('cancellation, write errors and competing installs leave only one complete copy', async t => {
@@ -175,7 +187,7 @@ test('withdrawal preserves substitutions and works after the favorite is deleted
   await catalog.update(data => { data.skills = []; });
   await withdraw(catalog, record);
   assert.equal(await entry(destination), undefined);
-  await assert.rejects(codexChatLink(catalog, record), /no longer in the project/);
+  await assert.rejects(openSkillChat(catalog, record, editorChat().editor), /no longer in the project/);
 });
 
 test('recovery restores a withdrawal interrupted after moving the directory', async t => {

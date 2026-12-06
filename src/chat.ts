@@ -3,7 +3,17 @@ import { samePath } from './filesystem';
 import { inspect } from './installations';
 import { readSkill } from './manifest';
 
-export async function codexChatLink(catalog: Catalog, selected: Installation): Promise<string> {
+interface EditorChat {
+  version: string;
+  commands: { executeCommand(id: string, ...args: unknown[]): PromiseLike<unknown> };
+}
+
+export async function openSkillChat(catalog: Catalog, selected: Installation, editor: EditorChat): Promise<void> {
+  const [major, minor] = editor.version.split('.').map(Number);
+  if (!(major > 1 || (major === 1 && minor >= 109))) {
+    throw new Error('Opening a skill in Chat requires VS Code 1.109 or later.');
+  }
+
   const data = await catalog.read();
   const record = data.installations?.find(installation =>
     samePath(installation.root, selected.root) && samePath(installation.destination, selected.destination) &&
@@ -18,8 +28,10 @@ export async function codexChatLink(catalog: Catalog, selected: Installation): P
   const manifest = await readSkill(record.destination);
   if (manifest.problem) throw new Error(manifest.problem);
 
-  const link = new URL('codex://threads/new');
-  link.searchParams.set('path', record.root);
-  link.searchParams.set('prompt', `$${manifest.name}`);
-  return link.href;
+  await editor.commands.executeCommand('workbench.action.chat.open');
+  await editor.commands.executeCommand('workbench.action.chat.newChat', {
+    agentMode: true,
+    inputValue: `/${manifest.name} `,
+    isPartialQuery: true,
+  });
 }
