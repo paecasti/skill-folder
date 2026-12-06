@@ -12,7 +12,8 @@ export interface Category {
   parent: string | null;
 }
 
-export type SkillOrigin = { kind: 'linked' | 'created'; directory: string };
+export type SkillOrigin = { kind: 'linked' | 'created'; directory: string } |
+  { kind: 'github'; directory: string; repository: string; folder: string; revision: string };
 
 export interface Skill {
   id: string;

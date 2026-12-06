@@ -196,6 +196,11 @@
         "command": "pluginSkills.reveal",
         "title": "Mostrar carpeta de la skill",
         "category": "PluginSkills"
+      },
+      {
+        "command": "pluginSkills.importGitHub",
+        "title": "Importar desde GitHub",
+        "category": "PluginSkills"
       }
     ],
     "menus": {

@@ -5,10 +5,16 @@ const { randomUUID } = require('node:crypto');
 const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, saveCategory } = require('./catalog');
 const { readSkill, skillTitle } = require('./manifest');
 const { createDraft, deleteFavorite } = require('./managed');
+const { GitHub } = require('./github');
 const { stateLabel } = require('./project');
 
 const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
 const normalized = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es');
+
+function originDetails(origin) {
+  if (origin.kind !== 'github') return origin.directory;
+  return `${origin.repository}/tree/${origin.revision}${origin.folder ? `/${origin.folder}` : ''}`;
+}
 
 class LibraryView {
   changed = new vscode.EventEmitter();
@@ -71,7 +77,7 @@ class LibraryView {
     const source = manifest.unavailable ? (skill.origin.kind === 'linked' ? 'unavailable' : 'missing') : manifest.problem ? 'draft' : 'ready';
     item.contextValue = `pluginSkillsFavorite_${source}_${installation.state}`;
     item.description = [stateLabel[installation.state], manifest.unavailable ? 'Origen no disponible' : source === 'draft' ? 'Borrador' : ''].filter(Boolean).join(' · ');
-    item.tooltip = [title, manifest.description, skill.origin.directory, skill.installationName || manifest.name, manifest.problem, installation.destination, installation.problem]
+    item.tooltip = [title, manifest.description, originDetails(skill.origin), skill.installationName || manifest.name, manifest.problem, installation.destination, installation.problem]
       .filter(Boolean).join('\n');
     item.iconPath = new vscode.ThemeIcon('book');
     item.command = { command: 'pluginSkills.details', title: 'Ver detalles', arguments: [node] };
@@ -164,7 +170,10 @@ function registerLibrary(context, catalog, library, view, refresh) {
     refresh();
   });
   command('addSkill', async node => {
-    const choices = [{ label: 'Crear localmente', id: 'create' }, { label: 'Vincular carpeta local', id: 'link' }];
+    const choices = [
+      { label: 'Crear localmente', id: 'create' }, { label: 'Vincular carpeta local', id: 'link' },
+      { label: 'Importar desde GitHub', id: 'importGitHub' },
+    ];
     const choice = await vscode.window.showQuickPick(choices, { placeHolder: 'Añadir skill' });
     if (choice) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
   });
@@ -174,6 +183,47 @@ function registerLibrary(context, catalog, library, view, refresh) {
     const skill = await createDraft(catalog, node?.kind === 'category' ? node.id : null, title);
     refresh();
     await vscode.window.showTextDocument(vscode.Uri.file(path.join(skill.origin.directory, 'SKILL.md')));
+  });
+  command('importGitHub', async node => {
+    const url = (await vscode.window.showInputBox({ prompt: 'URL pública del repositorio o la carpeta de GitHub' }))?.trim();
+    if (!url) return;
+    const github = new GitHub();
+    const progress = (title, run) => vscode.window.withProgress({
+      location: vscode.ProgressLocation.Notification, title, cancellable: true,
+    }, async (_, token) => {
+      const abort = new AbortController();
+      const subscription = token.onCancellationRequested(() => abort.abort());
+      if (token.isCancellationRequested) abort.abort();
+      try {
+        return await run(abort.signal);
+      } catch (error) {
+        if (!abort.signal.aborted) throw error;
+      } finally {
+        subscription.dispose();
+      }
+    });
+    const source = await progress('Buscando skills en GitHub', signal => github.scan(url, signal));
+    if (!source) return;
+    const folder = source.folders.length === 1 ? source.folders[0] : (await vscode.window.showQuickPick(source.folders.map(directory => ({
+      label: directory || 'Raíz del repositorio', directory,
+    })), { placeHolder: 'Elige la carpeta con la skill que quieres importar' }))?.directory;
+    if (folder === undefined) return;
+    const manifest = await progress('Leyendo SKILL.md', signal => github.preview(source, folder, signal));
+    if (!manifest) return;
+    const data = await catalog.read();
+    let category = node?.kind === 'category' ? node.id : null;
+    if (!category && data.categories.length) {
+      const target = await pickCategory(data, { root: true, placeHolder: '¿Dónde quieres guardar la skill?' });
+      if (!target) return;
+      category = target.id;
+    }
+    const origin = `https://github.com/${source.owner}/${source.repo}/tree/${source.revision}${folder ? `/${folder}` : ''}`;
+    const action = await vscode.window.showInformationMessage(`¿Importar «${manifest.name}»?`, {
+      modal: true, detail: `${manifest.description}\n${origin}`,
+    }, 'Importar');
+    if (!action) return;
+    const saved = await progress(`Importando ${manifest.name}`, signal => github.save(catalog, category, source, folder, manifest, signal));
+    if (saved) refresh();
   });
   command('link', async node => {
     const selected = await selectLocalSkill('Vincular carpeta local');
@@ -209,7 +259,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
     else if (node.skill.origin.kind === 'linked') choices.push({ label: 'Volver a vincular', id: 'relink' });
     if (!node.manifest.problem && node.installation.state === 'available') choices.push({ label: 'Instalar', id: 'install' });
     if (['installed', 'modified', 'updated'].includes(node.installation.state)) choices.push({ label: 'Retirar del proyecto', id: 'withdraw' });
-    const detail = [node.manifest.description, node.skill.origin.directory, node.skill.installationName || node.manifest.name,
+    const detail = [node.manifest.description, originDetails(node.skill.origin), node.skill.installationName || node.manifest.name,
       stateLabel[node.installation.state], node.installation.destination, node.manifest.problem].filter(Boolean).join(' · ');
     if (!choices.length) {
       await vscode.window.showInformationMessage(detail, { modal: true });
