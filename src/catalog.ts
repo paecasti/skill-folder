@@ -23,6 +23,17 @@ export interface Skill {
 export interface CatalogData {
   categories: Category[];
   skills: Skill[];
+  installations?: Installation[];
+}
+
+export interface Installation {
+  root: string;
+  destination: string;
+  skillId: string;
+  title: string;
+  identity: string;
+  fingerprint: string;
+  staging?: { directory: string; identity: string };
 }
 
 export function missing(error: unknown): boolean {
@@ -45,19 +56,22 @@ export class Catalog {
     }
   }
 
-  async update<T>(change: (data: CatalogData) => T | Promise<T>): Promise<T> {
+  async update<T>(change: (data: CatalogData, save: () => Promise<void>) => T | Promise<T>): Promise<T> {
     await fs.mkdir(this.directory, { recursive: true });
     const release = await lock(this.directory, {
       lockfilePath: path.join(this.directory, 'catalog.lock'),
       stale: 30_000,
-      retries: { retries: 40, factor: 1, minTimeout: 100, randomize: true },
+      retries: { retries: 240, factor: 1, minTimeout: 100, randomize: true },
     });
     const temporary = path.join(this.directory, `${randomUUID()}.tmp`);
     try {
       const data = await this.read();
-      const result = await change(data);
-      await fs.writeFile(temporary, JSON.stringify(data, null, 2), { flag: 'wx' });
-      await fs.rename(temporary, this.file);
+      const save = async (): Promise<void> => {
+        await fs.writeFile(temporary, JSON.stringify(data, null, 2), { flag: 'wx' });
+        await fs.rename(temporary, this.file);
+      };
+      const result = await change(data, save);
+      await save();
       return result;
     } finally {
       try {

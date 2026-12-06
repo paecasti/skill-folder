@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, saveCategory } = require('./catalog');
 const { readSkill, skillTitle } = require('./manifest');
+const { stateLabel } = require('./project');
 
 const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
 const normalized = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es');
@@ -13,25 +14,35 @@ class LibraryView {
   onDidChangeTreeData = this.changed.event;
   query = '';
 
-  constructor(catalog) {
+  constructor(catalog, project) {
     this.catalog = catalog;
+    this.project = project;
   }
 
   refresh() {
+    this.snapshot = undefined;
     this.changed.fire(undefined);
   }
 
-  async getChildren(parent) {
-    if (parent?.kind === 'skill') return [];
+  async load() {
     const data = await this.catalog.read();
-    const id = parent?.id ?? null;
-    const query = normalized(this.query);
+    const folder = this.project.active();
+    const installed = await this.project.snapshot(data, folder);
     const rows = await Promise.all(data.skills.map(async skill => {
       const manifest = await readSkill(skill.origin.directory).catch(error => ({
         name: '', description: '', problem: error.message, unavailable: true,
       }));
-      return { skill, manifest, title: skillTitle(skill, manifest) };
+      const installation = await this.project.status(data, installed, folder, skill, manifest);
+      return { skill, manifest, installation, title: skillTitle(skill, manifest) };
     }));
+    return { data, rows };
+  }
+
+  async getChildren(parent) {
+    if (parent?.kind === 'skill') return [];
+    const { data, rows } = await (this.snapshot ??= this.load());
+    const id = parent?.id ?? null;
+    const query = normalized(this.query);
     const matches = rows.filter(row => normalized(`${row.title}\n${row.manifest.description}`).includes(query));
     const folders = data.categories.filter(category => category.parent === id).filter(category => {
       if (!query) return true;
@@ -53,12 +64,13 @@ class LibraryView {
       item.contextValue = 'pluginSkillsCategory';
       return item;
     }
-    const { skill, manifest, title, category } = node;
+    const { skill, manifest, installation, title, category } = node;
     const item = new vscode.TreeItem(title);
     item.id = `${skill.id}/${category ?? ''}`;
-    item.contextValue = manifest.unavailable ? 'pluginSkillsUnavailable' : 'pluginSkillsFavorite';
-    item.description = manifest.unavailable ? 'Origen no disponible' : manifest.problem ? 'Borrador' : undefined;
-    item.tooltip = [title, manifest.description, skill.origin.directory, skill.installationName || manifest.name, manifest.problem]
+    const source = manifest.unavailable ? 'unavailable' : manifest.problem ? 'draft' : 'ready';
+    item.contextValue = `pluginSkillsFavorite_${source}_${installation.state}`;
+    item.description = [stateLabel[installation.state], source === 'unavailable' ? 'Origen no disponible' : source === 'draft' ? 'Borrador' : ''].filter(Boolean).join(' · ');
+    item.tooltip = [title, manifest.description, skill.origin.directory, skill.installationName || manifest.name, manifest.problem, installation.destination, installation.problem]
       .filter(Boolean).join('\n');
     item.iconPath = new vscode.ThemeIcon('book');
     item.command = { command: 'pluginSkills.details', title: 'Ver detalles', arguments: [node] };
@@ -120,7 +132,6 @@ function registerLibrary(context, catalog, library, view, refresh) {
     view.description = undefined;
     library.refresh();
   });
-  command('refresh', refresh);
   command('newCategory', async node => {
     const name = (await vscode.window.showInputBox({ prompt: 'Nombre de la carpeta' }))?.trim();
     if (!name) return;
@@ -165,7 +176,8 @@ function registerLibrary(context, catalog, library, view, refresh) {
         if (category !== null) classify(data, existing.id, category);
         return;
       }
-      data.skills.push({ id: randomUUID(), origin: { kind: 'linked', directory: selected.directory }, categories: category ? [category] : [] });
+      data.skills.push({ id: randomUUID(), origin: { kind: 'linked', directory: selected.directory }, categories: category ? [category] : [],
+        installationName: selected.manifest.problem ? undefined : selected.manifest.name });
     });
     refresh();
   });
@@ -182,7 +194,9 @@ function registerLibrary(context, catalog, library, view, refresh) {
   });
   command('details', async node => {
     const choices = [{ label: node.manifest.unavailable ? 'Volver a vincular' : 'Editar', id: node.manifest.unavailable ? 'relink' : 'edit' }];
-    const detail = [node.manifest.description, node.skill.origin.directory, node.skill.installationName || node.manifest.name, node.manifest.problem].filter(Boolean).join(' · ');
+    if (!node.manifest.problem && node.installation.state === 'available') choices.push({ label: 'Instalar', id: 'install' });
+    const detail = [node.manifest.description, node.skill.origin.directory, node.skill.installationName || node.manifest.name,
+      stateLabel[node.installation.state], node.installation.destination, node.manifest.problem].filter(Boolean).join(' · ');
     const choice = await vscode.window.showQuickPick(choices.map(item => ({ ...item, detail })), { title: node.title });
     if (choice) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
   });

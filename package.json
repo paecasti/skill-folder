@@ -68,7 +68,12 @@
       {
         "view": "pluginSkills.project",
         "contents": "Este proyecto no tiene instalaciones de PluginSkills.",
-        "when": "pluginSkills.hasProject"
+        "when": "pluginSkills.hasProject && !pluginSkills.projectNeedsSelection"
+      },
+      {
+        "view": "pluginSkills.project",
+        "when": "pluginSkills.projectNeedsSelection",
+        "contents": "Elige la raíz que quieres consultar.\n[Seleccionar proyecto](command:pluginSkills.selectProject)"
       }
     ],
     "commands": [
@@ -163,6 +168,18 @@
         "command": "pluginSkills.deleteSkill",
         "title": "Eliminar de la biblioteca",
         "category": "PluginSkills"
+      },
+      {
+        "command": "pluginSkills.install",
+        "title": "Instalar",
+        "category": "PluginSkills",
+        "icon": "$(cloud-download)"
+      },
+      {
+        "command": "pluginSkills.selectProject",
+        "title": "Seleccionar proyecto",
+        "category": "PluginSkills",
+        "icon": "$(folder-opened)"
       }
     ],
     "menus": {
@@ -196,6 +213,11 @@
           "command": "pluginSkills.refresh",
           "when": "view == pluginSkills.project",
           "group": "navigation"
+        },
+        {
+          "command": "pluginSkills.selectProject",
+          "when": "view == pluginSkills.project && pluginSkills.hasProject",
+          "group": "navigation@1"
         }
       ],
       "view/item/context": [
@@ -226,37 +248,42 @@
         },
         {
           "command": "pluginSkills.renameSkill",
-          "when": "view == pluginSkills.library && viewItem =~ /^(pluginSkillsFavorite|pluginSkillsUnavailable)$/",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
           "group": "1_edit@2"
         },
         {
           "command": "pluginSkills.addMembership",
-          "when": "view == pluginSkills.library && viewItem =~ /^(pluginSkillsFavorite|pluginSkillsUnavailable)$/",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
           "group": "2_classify@1"
         },
         {
           "command": "pluginSkills.moveMembership",
-          "when": "view == pluginSkills.library && viewItem =~ /^(pluginSkillsFavorite|pluginSkillsUnavailable)$/",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
           "group": "2_classify@2"
         },
         {
           "command": "pluginSkills.removeMembership",
-          "when": "view == pluginSkills.library && viewItem =~ /^(pluginSkillsFavorite|pluginSkillsUnavailable)$/",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
           "group": "2_classify@3"
         },
         {
           "command": "pluginSkills.deleteSkill",
-          "when": "view == pluginSkills.library && viewItem =~ /^(pluginSkillsFavorite|pluginSkillsUnavailable)$/",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
           "group": "3_remove"
         },
         {
           "command": "pluginSkills.edit",
-          "when": "view == pluginSkills.library && viewItem == pluginSkillsFavorite",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_(ready|draft)_/",
           "group": "1_edit@1"
         },
         {
           "command": "pluginSkills.relink",
-          "when": "view == pluginSkills.library && viewItem == pluginSkillsUnavailable",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_unavailable_/",
+          "group": "inline"
+        },
+        {
+          "command": "pluginSkills.install",
+          "when": "view == pluginSkills.library && viewItem == pluginSkillsFavorite_ready_available",
           "group": "inline"
         }
       ],
@@ -308,8 +335,23 @@
         {
           "command": "pluginSkills.deleteSkill",
           "when": "false"
+        },
+        {
+          "command": "pluginSkills.install",
+          "when": "false"
         }
       ]
+    },
+    "configuration": {
+      "title": "PluginSkills",
+      "properties": {
+        "pluginSkills.installationPath": {
+          "type": "string",
+          "default": ".agents/skills",
+          "scope": "resource",
+          "description": "Ruta relativa donde PluginSkills instala copias en la raíz del proyecto."
+        }
+      }
     }
   },
   "dependencies": {

@@ -2,24 +2,25 @@ const vscode = require('vscode');
 const fs = require('node:fs');
 const { Catalog } = require('./catalog');
 const { LibraryView, registerLibrary } = require('./library');
-
-function localRoots() {
-  return (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
-}
+const { ProjectView, localRoots, registerProject } = require('./project');
 
 async function activate(context) {
   const catalog = new Catalog(context.globalStorageUri.fsPath);
   await fs.promises.mkdir(catalog.directory, { recursive: true });
-  const library = new LibraryView(catalog);
+  const project = new ProjectView(catalog);
+  const library = new LibraryView(catalog, project);
   const libraryTree = vscode.window.createTreeView('pluginSkills.library', { treeDataProvider: library });
-  const empty = { getChildren: () => [], getTreeItem: item => item };
-  const project = vscode.window.createTreeView('pluginSkills.project', { treeDataProvider: empty });
-  const refresh = () => library.refresh();
-  registerLibrary(context, catalog, library, libraryTree, refresh);
-  const updateProject = () => {
-    const roots = localRoots();
-    project.description = roots.length === 1 ? roots[0].name : undefined;
-    return vscode.commands.executeCommand('setContext', 'pluginSkills.hasProject', roots.length > 0);
+  const projectTree = vscode.window.createTreeView('pluginSkills.project', { treeDataProvider: project });
+  const refresh = () => {
+    library.refresh();
+    project.refresh();
+    void controls.updateContext();
+  };
+  const command = registerLibrary(context, catalog, library, libraryTree, refresh);
+  const controls = registerProject(context, catalog, project, projectTree, command, refresh);
+  const updateProject = async () => {
+    await vscode.commands.executeCommand('setContext', 'pluginSkills.hasProject', localRoots().length > 0);
+    refresh();
   };
   const watcher = fs.watch(catalog.directory, (_, filename) => {
     if (filename === 'catalog.json' || filename === null) refresh();
@@ -29,12 +30,14 @@ async function activate(context) {
     libraryTree,
     library.changed,
     { dispose: () => watcher.close() },
-    project,
+    projectTree,
+    project.changed,
     vscode.workspace.onDidChangeWorkspaceFolders(updateProject),
     vscode.workspace.onDidSaveTextDocument(refresh),
     vscode.window.onDidChangeWindowState(state => { if (state.focused) refresh(); }),
   );
-  return updateProject();
+  await updateProject();
+  void controls.recover().catch(error => console.error('PluginSkills:', error));
 }
 
 module.exports = { activate };

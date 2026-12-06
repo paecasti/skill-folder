@@ -1,0 +1,98 @@
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test, TestContext } from 'node:test';
+import { Catalog } from '../src/catalog';
+import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
+import { destinationFor, inspect, install, reconcile } from '../src/installations';
+
+const manifest = '---\nname: revisar\ndescription: Revisar formularios.\n---\nLee el formulario.\n';
+const defaultPath = '.agents/skills';
+const check = () => {};
+
+async function fixture(t: TestContext) {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-install-'));
+  const base = await fs.realpath(directory);
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const source = path.join(base, 'source');
+  const root = path.join(base, 'A');
+  const second = path.join(base, 'B');
+  await Promise.all([fs.mkdir(source), fs.mkdir(root), fs.mkdir(second)]);
+  await fs.writeFile(path.join(source, 'SKILL.md'), manifest);
+  await fs.writeFile(path.join(source, 'resource.txt'), 'recurso');
+  const catalog = new Catalog(path.join(base, 'private'));
+  const skill = { id: 'skill', origin: { kind: 'linked' as const, directory: source }, categories: ['web', 'access'] };
+  await catalog.update(data => { data.skills.push(skill); });
+  const destination = destinationFor(root, defaultPath, 'revisar');
+  return { base, source, root, second, catalog, skill, destination };
+}
+
+test('projects get separate, verified copies and directory substitutions are conflicts', async t => {
+  const { base, root, source, second, catalog, skill, destination } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const other = destinationFor(second, '.claude/skills', 'revisar');
+  await install(catalog, second, '.claude/skills', skill.id, other, check);
+  const [first, secondRecord] = (await catalog.read()).installations!;
+  assert.equal(await inspect(first, skill), 'installed');
+  assert.equal(await fs.readFile(path.join(destination, 'resource.txt'), 'utf8'), 'recurso');
+  await fs.writeFile(path.join(source, 'resource.txt'), 'original actualizado');
+  assert.equal(await inspect(first, skill), 'updated');
+  await fs.writeFile(path.join(destination, 'resource.txt'), 'cambio del proyecto');
+  assert.equal(await inspect(first, skill), 'modified');
+  const moved = path.join(base, 'moved');
+  await fs.rename(destination, moved);
+  await fs.cp(moved, destination, { recursive: true });
+  assert.equal(await fingerprint(moved), await fingerprint(destination));
+  assert.equal(await inspect(first, skill), 'conflict');
+  assert.equal(await inspect(secondRecord, skill), 'updated');
+  await fs.rm(destination, { recursive: true });
+  assert.equal(await inspect(first, skill), 'available');
+});
+
+test('cancellation, write errors and competing installs leave only one complete copy', async t => {
+  const { root, catalog, skill, destination } = await fixture(t);
+  for (const message of ['cancelled', 'write failed']) {
+    let checkpoints = 0;
+    await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, () => {
+      if (++checkpoints === 4) throw new Error(message);
+    }), new RegExp(message));
+    assert.equal(await entry(destination), undefined);
+    assert.deepEqual(await fs.readdir(root), []);
+  }
+  const results = await Promise.allSettled([
+    install(catalog, root, defaultPath, skill.id, destination, check),
+    install(new Catalog(catalog.directory), root, defaultPath, skill.id, destination, check),
+  ]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  const records = (await catalog.read()).installations!;
+  assert.equal(records.length, 1);
+  assert.equal(await fingerprint(destination), records[0].fingerprint);
+});
+
+test('destination publishing preserves occupied directories and blocks unsafe paths', async t => {
+  const { root, source, catalog, destination, skill } = await fixture(t);
+  await assert.rejects(install(catalog, root, '../skills', skill.id, destination, check), /relativa/);
+  await fs.mkdir(destination, { recursive: true });
+  const identity = identityOf(await entry(destination));
+  await assert.rejects(publishDirectory(source, destination), /ocupado/);
+  assert.equal(identityOf(await entry(destination)), identity);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /ocupado/);
+});
+
+test('reconciliation adopts a published directory after a journaled interruption', async t => {
+  const { root, catalog, skill, destination } = await fixture(t);
+  const staging = await fs.mkdtemp(path.join(root, '.pluginskills-'));
+  await fs.writeFile(path.join(staging, 'SKILL.md'), manifest);
+  const identity = identityOf(await entry(staging))!;
+  const hash = await fingerprint(staging);
+  await fs.mkdir(path.dirname(destination), { recursive: true });
+  await catalog.update(data => {
+    data.installations = [{ root, destination, skillId: skill.id, title: 'Revisar', identity,
+      fingerprint: hash, staging: { directory: staging, identity } }];
+  });
+  await publishDirectory(staging, destination);
+  await reconcile(catalog, root);
+  const [record] = (await catalog.read()).installations!;
+  assert.equal(await inspect(record), 'installed');
+});
