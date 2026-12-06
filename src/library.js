@@ -4,6 +4,7 @@ const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, saveCategory } = require('./catalog');
 const { readSkill, skillTitle } = require('./manifest');
+const { createDraft, deleteFavorite } = require('./managed');
 const { stateLabel } = require('./project');
 
 const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
@@ -67,9 +68,9 @@ class LibraryView {
     const { skill, manifest, installation, title, category } = node;
     const item = new vscode.TreeItem(title);
     item.id = `${skill.id}/${category ?? ''}`;
-    const source = manifest.unavailable ? 'unavailable' : manifest.problem ? 'draft' : 'ready';
+    const source = manifest.unavailable ? (skill.origin.kind === 'linked' ? 'unavailable' : 'missing') : manifest.problem ? 'draft' : 'ready';
     item.contextValue = `pluginSkillsFavorite_${source}_${installation.state}`;
-    item.description = [stateLabel[installation.state], source === 'unavailable' ? 'Origen no disponible' : source === 'draft' ? 'Borrador' : ''].filter(Boolean).join(' · ');
+    item.description = [stateLabel[installation.state], manifest.unavailable ? 'Origen no disponible' : source === 'draft' ? 'Borrador' : ''].filter(Boolean).join(' · ');
     item.tooltip = [title, manifest.description, skill.origin.directory, skill.installationName || manifest.name, manifest.problem, installation.destination, installation.problem]
       .filter(Boolean).join('\n');
     item.iconPath = new vscode.ThemeIcon('book');
@@ -163,15 +164,23 @@ function registerLibrary(context, catalog, library, view, refresh) {
     refresh();
   });
   command('addSkill', async node => {
-    const choice = await vscode.window.showQuickPick(['Vincular carpeta local'], { placeHolder: 'Añadir skill' });
-    if (choice) await vscode.commands.executeCommand('pluginSkills.link', node);
+    const choices = [{ label: 'Crear localmente', id: 'create' }, { label: 'Vincular carpeta local', id: 'link' }];
+    const choice = await vscode.window.showQuickPick(choices, { placeHolder: 'Añadir skill' });
+    if (choice) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
+  });
+  command('create', async node => {
+    const title = await vscode.window.showInputBox({ prompt: 'Título de la nueva skill' });
+    if (!title?.trim()) return;
+    const skill = await createDraft(catalog, node?.kind === 'category' ? node.id : null, title);
+    refresh();
+    await vscode.window.showTextDocument(vscode.Uri.file(path.join(skill.origin.directory, 'SKILL.md')));
   });
   command('link', async node => {
     const selected = await selectLocalSkill('Vincular carpeta local');
     if (!selected) return;
     await catalog.update(data => {
       const category = node?.kind === 'category' ? getCategory(data, node.id).id : null;
-      const existing = data.skills.find(skill => skill.origin.directory === selected.directory);
+      const existing = data.skills.find(skill => skill.origin.kind === 'linked' && skill.origin.directory === selected.directory);
       if (existing) {
         if (category !== null) classify(data, existing.id, category);
         return;
@@ -188,18 +197,30 @@ function registerLibrary(context, catalog, library, view, refresh) {
       if (data.skills.some(skill => skill.id !== node.skill.id && skill.origin.directory === selected.directory)) {
         throw new Error('Esa carpeta ya está vinculada a otra favorita.');
       }
-      getSkill(data, node.skill.id).origin.directory = selected.directory;
+      const skill = getSkill(data, node.skill.id);
+      if (skill.origin.kind !== 'linked') throw new Error('Solo se pueden volver a vincular las referencias locales.');
+      skill.origin.directory = selected.directory;
     });
     refresh();
   });
   command('details', async node => {
-    const choices = [{ label: node.manifest.unavailable ? 'Volver a vincular' : 'Editar', id: node.manifest.unavailable ? 'relink' : 'edit' }];
+    const choices = [];
+    if (!node.manifest.unavailable) choices.push({ label: 'Editar', id: 'edit' }, { label: 'Mostrar carpeta de la skill', id: 'reveal' });
+    else if (node.skill.origin.kind === 'linked') choices.push({ label: 'Volver a vincular', id: 'relink' });
     if (!node.manifest.problem && node.installation.state === 'available') choices.push({ label: 'Instalar', id: 'install' });
     if (['installed', 'modified', 'updated'].includes(node.installation.state)) choices.push({ label: 'Retirar del proyecto', id: 'withdraw' });
     const detail = [node.manifest.description, node.skill.origin.directory, node.skill.installationName || node.manifest.name,
       stateLabel[node.installation.state], node.installation.destination, node.manifest.problem].filter(Boolean).join(' · ');
+    if (!choices.length) {
+      await vscode.window.showInformationMessage(detail, { modal: true });
+      return;
+    }
     const choice = await vscode.window.showQuickPick(choices.map(item => ({ ...item, detail })), { title: node.title });
     if (choice) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
+  });
+  command('reveal', async node => {
+    const skill = getSkill(await catalog.read(), node.skill.id);
+    await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path.join(skill.origin.directory, 'SKILL.md')));
   });
   command('edit', async node => {
     const skill = getSkill(await catalog.read(), node.skill.id);
@@ -232,11 +253,15 @@ function registerLibrary(context, catalog, library, view, refresh) {
     refresh();
   });
   command('deleteSkill', async node => {
+    const skill = getSkill(await catalog.read(), node.skill.id);
+    const detail = skill.origin.kind === 'linked'
+      ? `Se quitará la referencia a ${skill.origin.directory}.`
+      : `Se borrará el directorio ${skill.origin.directory}, incluidos sus archivos de apoyo y ediciones.`;
     const action = await vscode.window.showWarningMessage(`¿Eliminar «${node.title}» de la biblioteca?`, {
-      modal: true, detail: `Se quitará la referencia a ${node.skill.origin.directory}.`,
+      modal: true, detail,
     }, 'Eliminar de la biblioteca');
     if (!action) return;
-    await catalog.update(data => { data.skills = data.skills.filter(skill => skill.id !== node.skill.id); });
+    await deleteFavorite(catalog, skill);
     refresh();
   });
   return command;

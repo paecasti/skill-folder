@@ -6,6 +6,8 @@ import { test, TestContext } from 'node:test';
 import { Catalog } from '../src/catalog';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
 import { destinationFor, inspect, install, reconcile, withdraw } from '../src/installations';
+import { createDraft, deleteFavorite } from '../src/managed';
+import { readSkill } from '../src/manifest';
 
 const manifest = '---\nname: revisar\ndescription: Revisar formularios.\n---\nLee el formulario.\n';
 const defaultPath = '.agents/skills';
@@ -131,5 +133,25 @@ test('withdrawal preserves substitutions and works after the favorite is deleted
   await fs.rename(moved, destination);
   await catalog.update(data => { data.skills = []; });
   await withdraw(catalog, record);
+  assert.equal(await entry(destination), undefined);
+});
+
+test('private drafts survive a restart, install with resources and can be deleted separately', async t => {
+  const { root, catalog } = await fixture(t);
+  const draft = await createDraft(catalog, null, 'Revisión de formularios');
+  assert.equal(draft.origin.kind, 'created');
+  assert.match((await readSkill(draft.origin.directory)).problem!, /descripción/);
+  const restarted = new Catalog(catalog.directory);
+  assert.deepEqual((await restarted.read()).skills.find(skill => skill.id === draft.id), draft);
+  const name = 'revision-de-formularios';
+  await fs.writeFile(path.join(draft.origin.directory, 'SKILL.md'), manifest.replace('name: revisar', `name: ${name}`));
+  await fs.writeFile(path.join(draft.origin.directory, 'adjunto.txt'), 'recurso privado');
+  const destination = destinationFor(root, defaultPath, name);
+  await install(restarted, root, defaultPath, draft.id, destination, check);
+  await deleteFavorite(restarted, draft);
+  assert.equal(await entry(draft.origin.directory), undefined);
+  assert.equal(await fs.readFile(path.join(destination, 'adjunto.txt'), 'utf8'), 'recurso privado');
+  const [record] = (await restarted.read()).installations!;
+  await withdraw(restarted, record);
   assert.equal(await entry(destination), undefined);
 });

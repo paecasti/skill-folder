@@ -186,6 +186,16 @@
         "title": "Retirar del proyecto",
         "category": "PluginSkills",
         "icon": "$(remove)"
+      },
+      {
+        "command": "pluginSkills.create",
+        "title": "Crear localmente",
+        "category": "PluginSkills"
+      },
+      {
+        "command": "pluginSkills.reveal",
+        "title": "Mostrar carpeta de la skill",
+        "category": "PluginSkills"
       }
     ],
     "menus": {
@@ -301,6 +311,11 @@
           "command": "pluginSkills.withdraw",
           "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
           "group": "inline"
+        },
+        {
+          "command": "pluginSkills.reveal",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_(ready|draft)_/",
+          "group": "1_edit@3"
         }
       ],
       "commandPalette": [
@@ -358,6 +373,14 @@
         },
         {
           "command": "pluginSkills.withdraw",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.create",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.reveal",
           "when": "false"
         }
       ]

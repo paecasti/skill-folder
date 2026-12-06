@@ -12,9 +12,11 @@ export interface Category {
   parent: string | null;
 }
 
+export type SkillOrigin = { kind: 'linked' | 'created'; directory: string };
+
 export interface Skill {
   id: string;
-  origin: { kind: 'linked'; directory: string };
+  origin: SkillOrigin;
   title?: string;
   installationName?: string;
   categories: string[];
@@ -67,9 +69,13 @@ export class Catalog {
     const temporary = path.join(this.directory, `${randomUUID()}.tmp`);
     try {
       const data = await this.read();
+      let saved = JSON.stringify(data, null, 2);
       const save = async (): Promise<void> => {
-        await fs.writeFile(temporary, JSON.stringify(data, null, 2), { flag: 'wx' });
+        const next = JSON.stringify(data, null, 2);
+        if (next === saved) return;
+        await fs.writeFile(temporary, next, { flag: 'wx' });
         await fs.rename(temporary, this.file);
+        saved = next;
       };
       const result = await change(data, save);
       await save();
