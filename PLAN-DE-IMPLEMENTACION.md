@@ -1,64 +1,64 @@
-# PluginSkills · Plan de implementación
+# PluginSkills implementation plan
 
-**Estado inicial, 6 de diciembre de 2026.** El proyecto parte de la documentación. Todas las etapas están pendientes. La [especificación](SPEC.md) define el comportamiento que debe comprobarse y la [propuesta de solución](PROPUESTA-DE-SOLUCION.md) explica las decisiones de diseño.
+**Starting point, December 6, 2026.** At the time of planning, the project consisted of documentation and all implementation stages were pending. The [specification](SPEC.md) defines the behavior to verify. The [solution proposal](PROPUESTA-DE-SOLUCION.md) explains the design decisions.
 
-El primer hito es que una persona pueda guardar una referencia a su prototipo local, encontrarlo desde dos carpetas de favoritas e instalarlo o retirarlo del proyecto abierto. **Guardar** escribe en la biblioteca personal. **Instalar** es la acción que publica una copia en una ruta de descubrimiento del agente. El segundo hito completa la v1 con creación local de borradores e importación desde GitHub.
+The first milestone lets someone save a reference to a local prototype, find it in two library folders, and install or remove it from the open project. Saving writes to the personal library. **Install** publishes a copy to an agent discovery path. The second milestone completes v1 with local drafts and GitHub imports.
 
-## Secuencia
+## Sequence
 
-| Etapa | Depende de | Entrega observable |
+| Stage | Depends on | Observable result |
 | --- | --- | --- |
-| 1. Extensión y entorno de prueba | Punto de partida | VS Code abre los dos árboles, incluso sin proyecto. |
-| 2. Biblioteca de referencias | 1 | Una skill local se encuentra y edita desde varias categorías. |
-| 3. Instalación por proyecto | 2 | Una acción explícita instala una copia completa en la raíz elegida. |
-| 4. Retirada y cierre del prototipo | 3 | Se retira una instalación sin perder el original ni los cambios del usuario. |
-| 5. Borradores propios | 4 | Se crea, retoma e instala una skill sin repositorio ni conexión. |
-| 6. Importación de GitHub | 4 | Una skill importada puede instalarse después sin conexión. |
-| 7. Validación de la v1 | 5 y 6 | Se verifican los criterios de producto desde una instalación limpia. |
+| 1. Extension and test environment | Starting point | VS Code opens both trees, including without a project. |
+| 2. Local reference library | 1 | A local skill can be found and edited from multiple categories. |
+| 3. Per-project installation | 2 | An explicit action installs a complete copy in the selected root. |
+| 4. Removal and prototype validation | 3 | An installation can be removed while preserving the original and user edits. |
+| 5. Local drafts | 4 | A skill can be created, resumed, and installed without a repository or a connection. |
+| 6. GitHub imports | 4 | An imported skill can later be installed offline. |
+| 7. v1 validation | 5 and 6 | Product criteria are verified from a clean installation. |
 
-### 1. Preparar la extensión y el entorno de prueba
+### 1. Set up the extension and test environment
 
-- Crear el proyecto TypeScript de extensión para VS Code de escritorio, con manifiesto, compilación y arranque en una ventana de desarrollo. Registrar un contenedor lateral con **Mi biblioteca** y **En este proyecto**.
-- Preparar un perfil de prueba, dos proyectos temporales A y B y una carpeta de prototipo fuera de sus rutas de descubrimiento. Incluir un `SKILL.md` válido y un archivo auxiliar con contenido reconocible. Usar ambos proyectos también como raíces de un mismo espacio de trabajo.
-- **Cierre.** Abrir la extensión con y sin proyecto. Ambas vistas explican su estado vacío. Sin proyecto, la biblioteca sigue accesible y la acción del proyecto permite abrir una carpeta. Abrir la vista no crea directorios de skills en A, B ni en rutas globales de agentes.
+- Create the TypeScript project for desktop VS Code with a manifest, build, and development window launch configuration. Register a sidebar container for **My Library** and **In This Project**.
+- Prepare a test profile, two temporary projects A and B, and a prototype folder outside their discovery paths. Include a valid `SKILL.md` and a supporting file with recognizable content. Use both projects as roots in a single workspace as well.
+- **Completion.** Open the extension with and without a project. Both views explain their empty states. With no project open, the library remains available and the project action can open a folder. Opening the views leaves skill directories absent in A, B, and global agent locations.
 
-### 2. Construir la biblioteca de referencias locales
+### 2. Build the local reference library
 
-- Persistir en el almacenamiento privado del perfil las carpetas con su padre, las skills con ID estable y las pertenencias únicas entre ambas. Coordinar las escrituras de distintas ventanas. La ruta del original se almacena una sola vez por skill.
-- Implementar **Vincular carpeta local**, **Editar** y **Volver a vincular**. Leer nombre y descripción del `SKILL.md`; un prototipo incompleto puede guardarse. Si se mueve el original, conservar la entrada y permitir seleccionar la nueva ruta.
-- Implementar subcarpetas, renombrado, búsqueda por título o descripción con contexto de carpeta, orden alfabético y navegación por teclado. **Añadir también a…** agrega una pertenencia. **Mover a…** traslada solo la aparición elegida. Proteger el árbol contra ciclos.
-- Distinguir **Quitar de esta carpeta** de **Eliminar de la biblioteca**. Al retirar la última pertenencia, mostrar la favorita en la raíz. Al borrar una categoría, aplicar la misma regla a las skills afectadas. Eliminar una referencia local conserva los archivos originales.
-- **Cierre.** Vincular el prototipo en **Testing → Web** y **Accesibilidad**, editarlo desde cualquiera de las dos y reencontrarlo por descripción tras reiniciar. Cambiarlo de ubicación y volver a vincularlo conservando ambas categorías. Comprobar que dos ventanas del mismo perfil conservan sus cambios y que guardar la skill no la instala.
+- Store folders with their parents, skills with stable IDs, and unique memberships in the profile's private storage. Coordinate writes across windows. Store the source path once per skill.
+- Implement **Link Local Folder**, **Edit**, and **Relink Folder**. Read the name and description from `SKILL.md` and allow an incomplete prototype to be saved. If the source moves, preserve the entry and let the user select its new location.
+- Implement subfolders, renaming, search by title or description with folder context, alphabetical ordering, and keyboard navigation. **Also Add to…** adds a membership. **Move to…** moves only the selected appearance. Prevent cycles in the tree.
+- **Remove from This Folder** removes one appearance. When the final membership is removed, show the favorite at the library root. Apply the same rule to skills in a deleted category. **Delete from Library** preserves the original files when deleting a local reference.
+- **Completion.** Link the prototype under **Testing → Web** and **Accessibility**, edit it from either folder, and find it again by description after a restart. Move the source and relink it while keeping both categories. Verify that two windows using the same profile keep their changes and that saving keeps the skill in the library alone.
 
-### 3. Instalar y reconocer la copia del proyecto
+### 3. Install and recognize the project copy
 
-- Resolver la raíz elegida y la ruta relativa configurada, con `.agents/skills/<nombre>/` como destino predeterminado. Mostrar el destino antes de copiar. Validar el manifiesto, los recursos, el confinamiento de las rutas y la separación entre origen y destino. Copiar los scripts como archivos.
-- Preparar el directorio completo en una ubicación temporal fuera del descubrimiento del agente. Coordinar las operaciones por destino, publicar sin sobrescribir archivos existentes y registrar raíz, destino, ID de skill, título, identidad del directorio publicado y huella de su contenido. Prever recuperación si el editor se interrumpe entre publicar y registrar.
-- Verificar en el sistema de archivos local que se puede distinguir una carpeta editada de una sustituta con los mismos bytes. Usar esa comprobación para los estados **Instalada**, **Biblioteca actualizada**, **Modificada en el proyecto** y **Destino en conflicto**. Mostrar **Destino ocupado** si otra instalación o un directorio sin registro ocupa la ruta.
-- **Cierre.** Instalar desde una categoría y ver el estado en la otra. Comprobar el contenido auxiliar en A y la independencia de B. Repetir con una ruta configurada y con dos raíces en una ventana. Simular cancelación y fallo de escritura, y reintentar simultáneamente desde dos ventanas. Debe quedar una sola instalación completa con un único registro.
+- Resolve the selected root and configured relative path, defaulting to `.agents/skills/<name>/`. Show the destination before copying. Validate the manifest, resources, path containment, and separation between source and destination. Copy scripts as files.
+- Prepare the complete directory in a temporary location outside agent discovery paths. Coordinate operations by destination, publish without overwriting existing files, and record the root, destination, skill ID, title, published directory identity, and content fingerprint. Support recovery if the editor stops between publishing and recording the copy.
+- Verify that the local filesystem allows an edited directory to be distinguished from a replacement with identical bytes. Use that check for **Installed**, **Library version updated**, **Modified in project**, and **Destination conflict**. Show **Destination occupied** when another installation or an unrecorded folder occupies the path.
+- **Completion.** Install from one category and inspect the status in the other. Verify the supporting file in A and the independence of B. Repeat with a configured path and with two roots in one window. Simulate cancellation and a write failure, then retry simultaneously from two windows. One complete installation and one record should remain.
 
-### 4. Retirar y validar el prototipo local
+### 4. Remove installations and validate the local prototype
 
-- Implementar **Retirar del proyecto** en ambos árboles. Verificar identidad y huella antes de tocar la instalación. Cuando el directorio sea ajeno o su identidad incierta, conservarlo. Si la copia gestionada contiene cambios, ofrecer **Cancelar** o **Guardar copia y retirar…**. Crear y verificar un respaldo nuevo en una ubicación separada antes de retirar.
-- Conservar suficiente información para retirar desde **En este proyecto** aunque falten el original o la favorita. Al refrescar, reconocer borrados externos. Reflejar la retirada en todas las categorías de la raíz seleccionada.
-- **Cierre del primer hito.** Desde dos ventanas, instalar en A y B, modificar la copia de A, cancelar la retirada y luego repetirla guardando respaldo. Verificar el cambio en el respaldo, el original en la biblioteca y la instalación intacta en B. Repetir con un directorio sustituto de contenido idéntico y comprobar que la extensión lo conserva. Completar la prueba de visibilidad del agente indicada en la etapa 7 antes de dar por validado el prototipo.
+- Implement **Remove from Project** in both trees. Verify the directory identity and fingerprint before touching the installation. Preserve unrelated directories and directories whose identity cannot be verified. If the managed copy contains changes, offer **Cancel** or **Back Up and Remove…**. Create and verify a backup in a separate location before removing the copy.
+- Keep enough information to remove a copy from **In This Project** after the source or favorite is gone. Recognize external deletions on refresh. Reflect removal in every category for the selected root.
+- **First milestone.** From two windows, install in A and B, modify the copy in A, cancel removal, and then repeat it with a backup. Verify the edits in the backup, the original in the library, and the untouched installation in B. Repeat with a replacement folder containing identical files and confirm that the extension preserves it. Complete the agent discovery test from stage 7 before signing off on the prototype.
 
-### 5. Crear y retomar borradores locales
+### 5. Create and resume local drafts
 
-- Añadir **Crear localmente**. Crear el contenido en un directorio privado gestionado por la extensión, abrir una plantilla editable y permitir añadir recursos. Reutilizar las categorías, la búsqueda y el instalador de las etapas anteriores.
-- Mostrar **Borrador** e indicar qué falta para instalar. Al eliminar contenido gestionado, mostrar el directorio afectado y pedir confirmación. Mantener el registro de las copias ya instaladas.
-- **Cierre.** Sin proyecto ni conexión, crear una skill incompleta, reiniciar y continuar desde otra categoría. Completarla, abrir A e instalarla con su archivo auxiliar. Eliminar la favorita y retirar después la instalación desde la vista del proyecto.
+- Add **Create Locally**. Create the content in a private folder managed by the extension, open an editable template, and allow supporting resources. Reuse categories, search, and installation from earlier stages.
+- Show **Draft** and identify what is missing for installation. When deleting managed content, display the affected folder and ask for confirmation. Keep the records of previously installed copies.
+- **Completion.** With no project or connection, create an unfinished skill, restart, and resume it from a different category. Complete it, open A, and install it with its supporting file. Delete the favorite, then remove the installation from the project view.
 
-### 6. Incorporar skills de GitHub
+### 6. Import skills from GitHub
 
-- Aceptar una URL pública de repositorio o carpeta. Si hay varios `SKILL.md`, presentar las opciones. Mostrar nombre, descripción y origen antes de guardar. Resolver una revisión concreta para que el manifiesto y los recursos procedan de la misma versión.
-- Descargar la carpeta elegida en una ubicación temporal, validar su contenido y guardar la copia privada con repositorio, ruta y revisión. Incorporarla al catálogo al completar la descarga. Una interrupción debe permitir reintentar sin dejar favoritas incompletas.
-- **Cierre.** Importar skills de dos repositorios en la misma categoría, incluyendo una selección desde un repositorio con varias skills. Desconectar la red, reiniciar VS Code e instalar una de ellas en B. Verificar los recursos y la procedencia conservada.
+- Accept a public repository or folder URL. If there are multiple `SKILL.md` files, present the choices. Show the name, description, and source before saving. Resolve a specific revision so the manifest and resources come from the same version.
+- Download the selected folder to a temporary location, validate its contents, and store a private copy with repository, path, and revision. Add it to the catalog after the download completes. After an interruption, users can retry without incomplete favorites appearing.
+- **Completion.** Import skills from two repositories into the same category, including one chosen from a repository with several skills. Disconnect the network, restart VS Code, and install one of them in B. Verify its resources and recorded provenance.
 
-### 7. Validar la primera versión
+### 7. Validate the first release
 
-- **Pruebas de lógica.** Cubrir pertenencias múltiples, movimientos del árbol, estados de borrador e instalación y precedencia de cambios cuando se editan tanto el original como la copia.
-- **Pruebas de integración en disco.** Usar directorios temporales para reproducir sustituciones, solapamientos, enlaces fuera de la raíz, destino ocupado, falta de espacio o fallo de escritura, interrupciones y escrituras concurrentes. Verificar el contenido de origen, destino y respaldo después de cada caso.
-- **Prueba en VS Code.** Abrir la extensión en un perfil limpio y repetir el recorrido de ambos hitos desde la barra lateral y con teclado. Contrastar cada fila de los [criterios de aceptación](SPEC.md#criterios-de-aceptación) con el resultado observado.
-- **Prueba de visibilidad.** Usar una skill de nombre único y un agente con catálogo observable. Registrar cliente, versión, ruta de descubrimiento y comando o vista usada. En una sesión nueva por observación, comprobar la secuencia **ausente al inicio → ausente tras guardar y buscar → presente tras instalar → ausente tras retirar**.
-- **Cierre de v1.** Registrar para cada criterio la prueba ejecutada y su resultado. Cualquier criterio pendiente debe quedar identificado antes de declarar la entrega completa. La publicación en Marketplace, la sincronización entre equipos, la actualización automática de copias y el soporte remoto quedan fuera de este plan.
+- **Logic tests.** Cover multiple memberships, moves in the tree, draft and installation states, and which status takes precedence when both the original and the copy change.
+- **Filesystem integration tests.** Use temporary directories to reproduce substitutions, overlaps, links outside the root, occupied destinations, insufficient space or write failures, interruptions, and concurrent writes. Check source, destination, and backup contents after each case.
+- **VS Code test.** Open the extension in a clean profile and repeat both milestone workflows using the sidebar and keyboard. Compare each row of the [acceptance criteria](SPEC.md#acceptance-criteria) with the observed result.
+- **Agent discovery test.** Use a uniquely named skill and an agent with an observable catalog. Record the client, version, discovery path, and exact command or view. In a fresh session for each observation, check the sequence **absent at first → absent after saving and searching → present after installation → absent after removal**.
+- **v1 sign-off.** Record the test and result for each criterion. Identify pending criteria before declaring the release complete. Marketplace publication, syncing across computers, automatic updates to installed copies, and remote environments are outside this plan.

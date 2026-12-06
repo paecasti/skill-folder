@@ -1,27 +1,27 @@
-# PluginSkills para VS Code
+# PluginSkills for VS Code
 
-Organiza skills en una biblioteca personal y copia al proyecto seleccionado las que necesites. Puedes vincular una carpeta local, crear un borrador o importar una skill desde un repositorio público de GitHub.
+Organize skills in a personal library and install the ones you need in the selected project. You can link a local folder, create a draft, or import a skill from a public GitHub repository.
 
-## Probar desde el código
+## Run from source
 
-Abre esta carpeta en VS Code de escritorio con Node.js 22 o posterior disponible en la terminal.
+Open this folder in desktop VS Code with Node.js 22 or later available in the terminal.
 
 ```powershell
 npm ci
 npm test
 ```
 
-Pulsa **F5** y abre **PluginSkills** en la barra de actividad de la ventana de desarrollo. Puedes usar **Mi biblioteca** sin un proyecto abierto. Abre en esa ventana el proyecto donde quieras instalar una skill. En un espacio con varias raíces, elige el proyecto desde la vista inferior o al instalar.
+Press **F5** and open **PluginSkills** in the Activity Bar of the development window. **My Library** works with or without a project open. Open the project where you want to install a skill in that window. In a multi-root workspace, select a project in **In This Project** or when you install a skill.
 
-El destino predeterminado es `.agents/skills/`. Puedes cambiar la ruta relativa por proyecto con `pluginSkills.installationPath`. Al retirar una copia editada, la extensión pide un respaldo y verifica su contenido antes de continuar. La publicación en disco se verificó en Windows. En Linux usa `mv` de GNU. La publicación en macOS queda pendiente.
+The default destination is `.agents/skills/`. Set `pluginSkills.installationPath` to change the relative path for a project. When you remove an edited copy, the extension asks you to back it up and verifies the backup before proceeding. Installing and moving skill folders has been verified on Windows. On Linux, the extension uses GNU `mv`. Support for publishing skill folders on macOS is pending.
 
-## Historial de cambios
+## Git history
 
-El entorno denegó la creación del índice en `.git`. Los commits de la documentación y de la implementación se guardaron en `.pluginskills-history`.
+The development environment denied write access to the index in `.git`. The documentation and implementation commits are stored in `.pluginskills-history`.
 
 ```powershell
 git --git-dir=.pluginskills-history --work-tree=. log --oneline
 git --git-dir=.pluginskills-history --work-tree=. status --short
 ```
 
-Consulta la [validación](VALIDACION.md) para ver qué se comprobó y cómo repetir las pruebas de VS Code y Codex.
+See the [validation report](VALIDACION.md) for completed checks and instructions for running the VS Code and Codex tests.

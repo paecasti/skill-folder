@@ -1,60 +1,60 @@
-# PluginSkills · Propuesta de solución para VS Code
+# PluginSkills solution proposal for VS Code
 
-Diseño propuesto · 6 de diciembre de 2026 · Pendiente de implementación
+Proposed design · December 6, 2026 · Pending implementation at the time of writing
 
-## Qué problema resuelve
+## Problem
 
-Una persona encuentra una skill útil hoy y quizá la necesite dentro de meses. Instalarla globalmente hace que sus agentes la tengan que considerar en proyectos ajenos a esa tarea. Guardar solo el enlace le obliga a recordar el nombre o el repositorio. Con PluginSkills puede guardar la favorita en una biblioteca de VS Code, encontrarla por su uso e instalarla únicamente en el proyecto que la necesita.
+A user can find a useful skill today and need it months later. Installing it globally makes agents consider it in unrelated projects. Saving a link still requires remembering the name or repository. PluginSkills lets users save favorites in a VS Code library, find them by what they do, and install them in the project that needs them.
 
-Una skill es un directorio con instrucciones en `SKILL.md` y archivos opcionales. La biblioteca es personal y persiste al cambiar de proyecto. El origen indica dónde leer los archivos. Las categorías permiten que la persona decida dónde encontrar la skill. Cada instalación identifica el proyecto que recibió una copia. Por eso es posible reorganizar la biblioteca sin mover el original ni afectar los proyectos. Los requisitos de producto y sus pruebas de aceptación se mantienen en la [especificación](SPEC.md).
+A skill is a directory with instructions in `SKILL.md` and optional supporting files. The library is personal and persists across projects. Each source tells the extension where to read the files, and categories help users find the skill. An installation records which project received a copy. Users can reorganize the library while preserving the original files and their copies in projects. The [specification](SPEC.md) contains the product requirements and acceptance tests.
 
-## Recorrido que debe funcionar primero
+## First workflow to support
 
-1. Desde **Mi biblioteca → Añadir skill → Vincular carpeta local**, Ana selecciona el prototipo `C:\Prototipos\revisar-formularios`. La extensión guarda la referencia y lee la descripción. El agente del proyecto todavía no recibe archivos ni metadatos de esa biblioteca.
-2. Ana clasifica la skill en **Testing → Web** y también en **Accesibilidad**. Al pulsar **Editar** desde cualquiera de las dos ubicaciones, VS Code abre el mismo `SKILL.md` original.
-3. Días después, con el proyecto `tienda-web` abierto, busca «formularios» y pulsa **Instalar**. Ve el destino `tienda-web/.agents/skills/revisar-formularios/`. La extensión copia allí la versión guardada, con sus recursos. Las dos entradas muestran **Instalada** para ese proyecto.
-4. Al terminar, pulsa **Retirar del proyecto**. El original sigue disponible en ambas categorías. Si también la instaló en otro proyecto, allí continúa instalada. El agente refleja la retirada la próxima vez que examine esa ruta.
+1. From **My Library → Add Skill → Link Local Folder**, Ana selects the prototype `C:\Prototypes\review-forms`. The extension saves a reference and reads the description. Library files and metadata stay private to the extension.
+2. Ana classifies the skill under **Testing → Web** and **Accessibility**. Clicking **Edit** in either folder opens the same original `SKILL.md` in VS Code.
+3. Days later, with the `web-store` project open, Ana searches for “forms” and clicks **Install**. She sees the destination `web-store/.agents/skills/review-forms/`. The extension copies the saved version with its resources. Both entries show **Installed** for that project.
+4. When finished, Ana clicks **Remove from Project**. The original remains available in both categories, and installations in other projects stay in place. The agent picks up the removal the next time it scans that path.
 
-## Interfaz propuesta
+## Proposed interface
 
-Implementar una extensión en TypeScript con un contenedor propio en la barra de actividad y dos vistas de árbol nativas de VS Code. **Mi biblioteca** muestra el árbol personal aun sin proyecto abierto. Ofrece búsqueda por título o descripción y acciones de crear, vincular y clasificar. **En este proyecto** identifica la raíz activa y sus instalaciones gestionadas. En un espacio con varias raíces, la persona elige el destino antes de escribir. El [boceto de la spec](SPEC.md#boceto-de-la-barra-lateral) muestra un ejemplo de la disposición.
+Implement a TypeScript extension with an Activity Bar container and two native VS Code tree views. **My Library** shows the personal library with or without a project open. It supports search by title or description along with creation, linking, and classification. **In This Project** identifies the active root and its managed installations. In a multi-root workspace, the user selects the destination before writing. See the [sidebar mockup](SPEC.md#sidebar-mockup).
 
-En el menú de cada favorita, **Añadir también a…** crea una segunda aparición y **Mover a…** traslada la seleccionada. **Quitar de esta carpeta** elimina esa pertenencia. Una favorita sin categorías queda visible en la raíz. **Eliminar de la biblioteca** y **Retirar del proyecto** actúan sobre objetos distintos y deben aparecer con esos nombres completos.
+In the context menu for each favorite, **Also Add to…** adds a second appearance and **Move to…** moves the selected one. **Remove from This Folder** removes that membership. A favorite with no categories appears at the library root. **Delete from Library** and **Remove from Project** use separate labels because each affects a different object.
 
-## Origen y propiedad de los archivos
+## File sources and ownership
 
-| Cómo llega la skill | Dónde vive el contenido que se instalará | Qué implica para la persona |
+| How the skill is added | Where installable content lives | What the user can do |
 | --- | --- | --- |
-| **Vincular carpeta local** | En la carpeta original elegida. La biblioteca guarda su ruta y una descripción para la búsqueda. | Puede desarrollar el prototipo con sus herramientas habituales. La próxima instalación lee los archivos guardados en ese momento. Si la carpeta cambia de sitio, **Volver a vincular** conserva la identidad y las categorías. Eliminar la favorita conserva el original. |
-| **Crear localmente** | En un directorio propio de la extensión, con una plantilla de `SKILL.md` editable en VS Code. | Puede empezar sin repositorio, cuenta ni conexión y cerrar el editor con el borrador incompleto. **Instalar** se habilita cuando la skill cumple los requisitos de la spec. |
-| **Importar desde GitHub** | En una copia local de la carpeta elegida, asociada al repositorio, la ruta y la revisión resuelta. | Si hay varias skills, elige cuál guardar y en qué categoría. Tras completar la descarga puede buscarla e instalarla sin conexión. Una descarga incompleta se puede reintentar. |
+| **Link Local Folder** | The original selected folder. The library stores its path and a searchable description. | Continue developing the prototype with existing tools. The next installation reads the files saved at that time. If the folder moves, **Relink Folder** preserves its identity and categories. Deleting the favorite preserves the original files. |
+| **Create Locally** | The extension's private storage, with a `SKILL.md` template editable in VS Code. | Start a draft without a repository, account, or connection, and close the editor with unfinished work. **Install** becomes available once the skill meets the specification. |
+| **Import from GitHub** | A local copy of the selected folder associated with a repository, path, and resolved revision. | Choose which skill to save and where to categorize it. After downloading, search for and install it offline. Retry interrupted downloads. |
 
-La extensión mantiene su catálogo fuera de las rutas de descubrimiento de los agentes. Buscar, clasificar y abrir una favorita son operaciones de VS Code. Si una carpeta vinculada ya está en una ruta que algún agente consulta, seguirá siendo visible para ese agente por su ubicación original.
+The extension keeps the catalog outside agent discovery paths. Searching, organizing, and opening favorites are VS Code operations. If a linked folder is already on an agent's discovery path, it remains visible through its original location.
 
-## Modelo de datos propuesto
+## Proposed data model
 
-Usar el almacenamiento local privado de la extensión para compartir el catálogo entre ventanas del mismo perfil de VS Code. Mantener en el proyecto únicamente los archivos de las skills que se hayan instalado. Estas entidades expresan las relaciones necesarias con independencia del formato de persistencia elegido.
+Use the extension's private local storage to share a catalog across windows in the same VS Code profile. Keep installed skill files in the selected project. The relationships below apply regardless of the chosen storage format.
 
-| Entidad | Datos y función |
+| Entity | Data and purpose |
 | --- | --- |
-| Carpeta | Identificador, nombre y carpeta superior. Permite mover y renombrar ramas sin mover archivos físicos. |
-| Skill | Identificador estable, título visible, descripción, nombre de instalación y origen. El origen resuelve el directorio de lectura según la tabla anterior. |
-| Pertenencia | Par único de carpeta y skill. Permite mostrar una favorita en varias ramas con un solo original. |
-| Instalación | Raíz canónica del proyecto, directorio de destino, identificador de skill, título y huella de los archivos publicados. La raíz y el destino identifican una instalación. Conservar el registro permite retirarla incluso si se elimina la favorita. |
+| Folder | ID, name, and parent folder. Moving or renaming branches leaves physical files in place. |
+| Skill | Stable ID, display title, description, installation name, and source. The source identifies the directory to read according to the rules above. |
+| Membership | Unique folder and skill pair. A favorite can appear in multiple branches with a single original. |
+| Installation | Canonical project root, destination directory, skill ID, title, and fingerprint of the published files. The root and destination identify an installation. Retaining the record allows removal after the favorite is deleted. |
 
-Calcular la huella a partir de rutas relativas y contenidos para detectar archivos añadidos, editados o eliminados. Conservar los cambios de catálogo de distintas ventanas al escribir el índice. Al reabrir o refrescar una vista, contrastar las instalaciones con el disco antes de mostrar su estado.
+Compute the fingerprint from relative paths and file contents to detect additions, edits, and deletions. Preserve catalog changes made from different windows when writing the index. Recheck the filesystem when reopening or refreshing a view before displaying installation state.
 
-## Instalación y retirada
+## Installation and removal
 
-Registrar al publicar la identidad del directorio en el sistema de archivos, además de su ruta canónica y la huella de sus archivos. Para el prototipo local se propone usar el identificador de volumen y el identificador de archivo del directorio cuando el sistema permita obtenerlos de forma fiable. Las ediciones dentro del directorio pueden cambiar la huella conservando esa identidad. Si se detecta una sustitución o resulta imposible corroborar la identidad, aplicar la regla **Destino en conflicto** de la especificación. La prueba con dos directorios distintos de contenido idéntico valida esta distinción antes de habilitar la retirada.
+When publishing, record the directory's filesystem identity along with its canonical path and file fingerprint. For the local prototype, use the directory's volume and file IDs when the operating system reliably provides them. Editing files can change the fingerprint while preserving the directory identity. If the directory changes identity or its identity cannot be verified, apply the specification's **Destination conflict** rule. Test with distinct directories containing identical files before enabling removal.
 
-- **Instalar.** Resolver origen y destino, validar la skill y mostrar la ubicación final. El destino propuesto es `.agents/skills/<nombre>/`, configurable por proyecto. Verificar que esté dentro de la raíz elegida y separado del origen. Si lo ocupa una carpeta ajena, mostrar **Destino ocupado**. Preparar y verificar la copia completa antes de publicarla y registrar la instalación. Coordinar operaciones concurrentes sobre el mismo destino y poder reconciliar una operación interrumpida antes de reintentarla.
-- **Editar.** Abrir el original correspondiente al tipo de origen. Las copias ya instaladas conservan la versión que recibieron. Si cambia el original, mostrar **Biblioteca actualizada**. Si cambia la copia instalada, dar prioridad al estado **Modificada en el proyecto**.
-- **Retirar.** Comprobar que el directorio sigue correspondiendo a la instalación registrada. Si coincide con la huella, retirar esa copia y actualizar todas las apariciones en la vista. Si contiene cambios, ofrecer **Cancelar** o **Guardar copia y retirar…**. Verificar la copia de respaldo fuera de las rutas de skills antes de retirar. Ante un fallo de verificación, conservar los archivos del proyecto. Una ruta sustituida por un enlace o una carpeta ajena requiere resolver el conflicto.
+- **Install.** Resolve the source and destination, validate the skill, and show the final location. The proposed destination is `.agents/skills/<name>/` and is configurable per project. Verify that it is inside the selected root and separate from the source. Show **Destination occupied** if an unrelated folder occupies it. Stage and verify the complete copy before publishing and recording it. Coordinate simultaneous operations for the same destination and reconcile interruptions before retrying.
+- **Edit.** Open the original for that source type. Installed copies retain the version they received. If the source changes, show **Library version updated**. If the installed copy changes, give **Modified in project** priority.
+- **Remove.** Verify that the directory still matches the installation record. If its fingerprint matches, remove the copy and update every appearance. If it contains changes, offer **Cancel** or **Back Up and Remove…**. Verify the backup outside skill discovery paths before removal. Keep the project files if verification fails. If a link or an unrelated folder has replaced the destination, resolve the conflict first.
 
-## Secuencia de entrega y comprobación
+## Delivery and verification sequence
 
-1. **Prototipo local.** Implementar el árbol persistente, referencias locales, clasificación múltiple, búsqueda, instalación y retirada. Probar con dos ventanas y dos proyectos: instalar desde **Testing**, comprobar el estado desde **Accesibilidad**, retirar solo de uno y verificar que la otra instalación y el original siguen disponibles.
-2. **Completar la primera versión.** Añadir la creación de borradores y la importación desde GitHub al mismo árbol. Probar con un prototipo incompleto que se termina más tarde y con una skill remota que se instala tras desconectar la red. Verificar también conflictos de destino, recuperación de referencias movidas y retirada con cambios locales.
+1. **Local prototype.** Implement the persistent tree, linked folders, multiple categories, search, installation, and removal. Use two windows and two projects. Install from **Testing**, check the state from **Accessibility**, remove from one project, and verify that the other installation and the original remain available.
+2. **Complete the first release.** Add draft creation and GitHub imports to the same tree. Test an incomplete prototype that is finished later and a remote skill that is installed after disconnecting. Check destination conflicts, relinking moved sources, and removing copies with local edits.
 
-El orden permite evaluar pronto si la biblioteca realmente evita tener que memorizar las skills. La importación desde GitHub forma parte de la primera versión. El orden manual, el arrastre, la sincronización entre equipos y el soporte para entornos remotos quedan para evaluación posterior. La entrega se considera completa al satisfacer los [criterios de aceptación](SPEC.md#criterios-de-aceptación).
+The order lets users evaluate early whether the library helps them find saved skills. GitHub imports are part of the first release. Manual ordering, drag and drop, cross-device sync, and remote environments are deferred. The [acceptance criteria](SPEC.md#acceptance-criteria) determine when the release is complete.

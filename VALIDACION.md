@@ -1,40 +1,40 @@
-# Validación de PluginSkills
+# PluginSkills validation
 
-Se ejecutó `npm test` en Windows. Compiló la extensión y pasaron 14 pruebas. La ejecución con la API pública de GitHub buscó una carpeta, leyó su manifiesto, guardó la revisión y después instaló esa copia desde el catálogo local. [Skill usada para la importación en vivo](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/doc-coauthoring)
+Running `npm test` on Windows compiled the extension and passed 14 tests. A live GitHub API check located a skill folder, read its manifest, saved the revision, and installed the saved copy from the local catalog. [Skill used for the live import](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/doc-coauthoring)
 
-El usuario confirmó el recorrido manual en VS Code con un proyecto local. Creó y completó un borrador, encontró la skill por descripción, la instaló y abrió la copia desde el Explorador para editarla. Después guardó un respaldo y retiró la copia desde PluginSkills.
+The user confirmed the manual workflow in VS Code with a local project. They created and completed a draft, found it by description, installed it, and opened the copy in Explorer to edit it. They then backed up and removed the copy from PluginSkills.
 
-El usuario también confirmó la importación de `doc-coauthoring` desde **Mi biblioteca → Añadir skill → Importar desde GitHub**, usando la URL de la revisión enlazada arriba.
+The user also confirmed the import of `doc-coauthoring` through **My Library → Add Skill → Import from GitHub** using the revision linked above. They confirmed that the toolbar's **New Folder** action creates a top-level folder even with another folder selected.
 
-## Criterios de la especificación
+## Specification criteria
 
-| Criterio | Resultado |
+| Criterion | Result |
 | --- | --- |
-| Conservar importaciones en una categoría al reiniciar VS Code | Se verificaron la persistencia del catálogo y la conservación de la procedencia. El usuario importó una skill desde la barra lateral. Falta repetir el recorrido con dos repositorios y reiniciar VS Code. |
-| Guardar una favorita sin escribir en el proyecto e instalar con sus recursos | Verificado en disco para referencias locales y borradores. |
-| Mantener la biblioteca fuera del catálogo del agente | La extensión usa el almacenamiento privado de VS Code. Falta observar la secuencia completa desde el cliente del agente. |
-| Crear, guardar y retomar un borrador sin Git ni red | Verificado reabriendo el catálogo, completando el borrador e instalándolo con su archivo auxiliar. |
-| Clasificar una skill en dos carpetas y reflejar la instalación en ambas | Verificadas las pertenencias únicas y el estado por ID de skill y raíz. Falta comprobar ambas apariciones en la interfaz. |
-| Quitar una aparición y llevar la última a la raíz | Verificado en el catálogo. |
-| Alternar entre A y B y conservar la biblioteca | Verificadas las instalaciones independientes y el catálogo compartido. Falta cambiar entre ventanas reales. |
-| Elegir una raíz en un espacio con varias raíces | Verificada la escritura en raíces distintas con rutas configuradas. Falta ejecutar el selector en VS Code. |
-| Mover una favorita después de instalar | La pertenencia y el registro de instalación se guardan por separado. Falta repetir el recorrido desde el árbol. |
-| Conservar destinos ocupados y copias editadas | Verificado en disco, incluso si el destino ocupado está vacío. |
-| Instalar la versión guardada del origen y sus recursos | Verificada la copia y la comparación con el original editado. |
-| Volver a vincular un origen movido y conservar su identidad | Implementado conservando el ID y las pertenencias. Falta repetir el recorrido desde el árbol. |
-| Retirar solo de A después de instalar también en B | Verificado en disco. B y el original se conservan. |
-| Retirar una copia editada solo tras verificar el respaldo | Verificado en disco y confirmado en el recorrido manual de VS Code. Falta probar el cuadro de cancelación. |
-| Instalar una importación después de desconectar la red | Verificado con un servidor simulado que se desactiva tras guardar la revisión. |
-| Confirmar la eliminación de contenido gestionado y conservar el origen vinculado | Verificadas la eliminación aislada del borrador y la retirada posterior de su copia. Falta comprobar la confirmación y su cancelación en VS Code. |
-| Detectar una carpeta sustituta con contenido idéntico | Verificado con dos directorios de huella idéntica e identidades distintas. La retirada dejó ambos directorios disponibles. |
-| Retirar una instalación después de eliminar la favorita | Verificado desde el registro de instalación. |
-| Reconocer la eliminación externa de una copia | Verificado al volver a inspeccionar la ruta. |
-| Dar prioridad a los cambios de la copia frente a los cambios del original | Verificados los estados **Biblioteca actualizada** y **Modificada en el proyecto**. |
-| Cancelar, fallar una escritura y reintentar en paralelo | Verificado. Quedó una sola copia completa y un registro. También se recuperaron interrupciones simuladas al instalar y retirar. |
+| Keep imports in the same category after restarting VS Code | Catalog persistence and provenance were verified. The user imported one skill from the sidebar. The workflow with two repositories and a VS Code restart remains to be checked. |
+| Save a favorite without writing to the project and install it with its resources | Verified on disk for linked folders and drafts. |
+| Keep library entries out of the agent's skill catalog | The extension uses VS Code's private storage. The full sequence still needs to be checked in the agent client. |
+| Create, save, and resume a draft without Git or a network connection | Verified by reopening the catalog, completing the draft, and installing it with a supporting file. |
+| Classify a skill in two folders and show the installation in both | Unique memberships and installation state by skill ID and project root were verified. Both appearances still need to be checked in the interface. |
+| Remove one appearance and return the last one to the library root | Verified in the catalog. |
+| Switch between projects A and B and keep the same library | Independent installations and the shared catalog were verified. Switching between real windows remains to be checked. |
+| Choose a root in a multi-root workspace | Writing to different roots with configured paths was verified. The VS Code picker remains to be checked. |
+| Move a favorite after installing it | The catalog stores folder membership and installation records separately. The tree workflow remains to be checked. |
+| Keep occupied destinations and edited copies intact | Verified on disk, including an occupied destination with an empty folder. |
+| Install the latest saved source and its resources | Verified by copying the skill and comparing it with the edited original. |
+| Relink a moved source while preserving its identity | Implemented with the same ID and folder memberships. The tree workflow remains to be checked. |
+| Remove only from A after installing in B as well | Verified on disk. B and the original remained available. |
+| Verify a backup before removing an edited copy | Verified on disk and confirmed in the manual VS Code workflow. The cancellation dialog remains to be checked. |
+| Install an import offline | Verified with a simulated server that was disabled after the revision was saved. |
+| Confirm deletion of managed content and preserve a linked source | Deleting a draft and later removing its installed copy were verified separately. Confirmation and cancellation in VS Code remain to be checked. |
+| Detect a replacement folder containing identical files | Verified with two directories with identical fingerprints and distinct identities. Both directories remained available after the attempted removal. |
+| Remove an installation after deleting the favorite | Verified using the installation record. |
+| Detect when an installed copy is deleted outside the extension | Verified by inspecting the path again. |
+| Give changes to the installed copy priority over source edits | The **Library version updated** and **Modified in project** states were verified. |
+| Cancel, encounter a write error, and retry concurrently | Verified. One complete copy and one record remained. Recovery from simulated interruptions during installation and removal was also verified. |
 
-## Pruebas en las aplicaciones
+## Application tests
 
-**VS Code 1.147.0.** La prueba preparada activa la extensión, abre sus dos vistas, comprueba los comandos y verifica que abrir una vista no crea `.agents/skills/`. El entorno rechazó el inicio del proceso de desarrollo con `spawn EPERM`. En una terminal de PowerShell fuera de ese entorno, puedes ejecutar la prueba con un perfil aislado desde la raíz del proyecto. [Pruebas de extensiones en VS Code](https://code.visualstudio.com/api/working-with-extensions/testing-extension)
+**VS Code 1.147.0.** The smoke test activates the extension, opens both views, checks its commands, and checks that opening a view leaves `.agents/skills/` absent. The development environment rejected the extension host launch with `spawn EPERM`. Run this isolated-profile test from the repository root in a regular PowerShell window. [VS Code extension testing](https://code.visualstudio.com/api/working-with-extensions/testing-extension)
 
 ```powershell
 $pluginRoot = (Get-Location).Path
@@ -47,8 +47,8 @@ code --user-data-dir (Join-Path $pluginTest 'profile') `
   --extensionTestsPath (Join-Path $pluginRoot 'test/vscode-smoke.js') --wait
 ```
 
-La misma prueba admite una carpeta temporal o un archivo `.code-workspace` como argumento adicional. Registra el resultado en `smoke-0.json`, `smoke-1.json` o `smoke-2.json` dentro de `.vscode-test`, según el número de raíces.
+The same test accepts a temporary folder or a `.code-workspace` file as an additional argument. It writes `smoke-0.json`, `smoke-1.json`, or `smoke-2.json` inside `.vscode-test`, based on the number of workspace roots.
 
-**Codex CLI 0.174.0.** La prueba de visibilidad usa `codex debug prompt-input` en cuatro procesos nuevos y busca un nombre único en las entradas del modelo. La secuencia esperada es **ausente → ausente tras guardar → presente tras instalar → ausente tras retirar**. El cliente devolvió un error de acceso al iniciar en este entorno. Puedes repetir la prueba con `node test/codex-visibility.js` después de compilar y ver el resultado en `.vscode-test/discovery-result.json`.
+**Codex CLI 0.174.0.** The discovery test runs `codex debug prompt-input` in four fresh processes and looks for a unique name in the model inputs. The expected sequence is **absent at first → absent after saving → present after installation → absent after removal**. The client returned an access error at startup in this environment. After building, run `node test/codex-visibility.js` and check `.vscode-test/discovery-result.json`.
 
-El recorrido gráfico con teclado, dos ventanas reales y el catálogo observable del agente siguen pendientes para cerrar la validación de la v1.
+Keyboard navigation, switching between two real windows, and the agent's observable catalog remain to be verified before v1 validation is complete.
