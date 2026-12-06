@@ -19,13 +19,6 @@ The default destination is `.agents/skills/`. Set `pluginSkills.installationPath
 
 With the built-in Chat enabled in VS Code 1.109 or later, open an installed skill in **In This Project** or use **Open in Chat**. PluginSkills starts a new conversation in VS Code Chat with `/skill-name` ready to edit or send. The installed skill must be visible to VS Code Chat. [Use Agent Skills in VS Code](https://code.visualstudio.com/docs/agent-customization/agent-skills)
 
-## Git history
-
-The development environment denied write access to the index in `.git`. The documentation and implementation commits are stored in `.pluginskills-history`.
-
-```powershell
-git --git-dir=.pluginskills-history --work-tree=. log --oneline
-git --git-dir=.pluginskills-history --work-tree=. status --short
-```
+## Validation
 
 See the [validation report](VALIDACION.md) for completed checks and instructions for running the VS Code and Codex tests.
