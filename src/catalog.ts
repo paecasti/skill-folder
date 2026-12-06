@@ -19,6 +19,8 @@ export interface Skill {
   id: string;
   origin: SkillOrigin;
   title?: string;
+  manifestTitle?: string;
+  description?: string;
   installationName?: string;
   categories: string[];
 }

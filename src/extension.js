@@ -1,7 +1,7 @@
 const vscode = require('vscode');
 const fs = require('node:fs');
 const { Catalog } = require('./catalog');
-const { LibraryView, pickDirectory, registerLibrary } = require('./library');
+const { LibraryView, pickDirectory, registerLibrary, rememberSavedSkill } = require('./library');
 const { ProjectView, localRoots, registerProject } = require('./project');
 
 async function activate(context) {
@@ -33,7 +33,10 @@ async function activate(context) {
     projectTree,
     project.changed,
     vscode.workspace.onDidChangeWorkspaceFolders(updateProject),
-    vscode.workspace.onDidSaveTextDocument(refresh),
+    vscode.workspace.onDidSaveTextDocument(document => {
+      refresh();
+      void rememberSavedSkill(catalog, document).catch(error => console.error('PluginSkills:', error));
+    }),
     vscode.window.onDidChangeWindowState(state => { if (state.focused) refresh(); }),
   );
   await updateProject();

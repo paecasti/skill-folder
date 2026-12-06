@@ -14,7 +14,7 @@ export function draftName(title: string): string {
 export async function addManaged(
   catalog: Catalog,
   category: string | null,
-  metadata: (directory: string) => Pick<Skill, 'origin' | 'title' | 'installationName'>,
+  metadata: (directory: string) => Omit<Skill, 'id' | 'categories'>,
   prepare: (directory: string) => Promise<void>,
 ): Promise<Skill> {
   await fs.mkdir(catalog.directory, { recursive: true });

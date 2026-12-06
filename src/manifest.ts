@@ -39,7 +39,7 @@ export async function readSkill(directory: string): Promise<Manifest & { unavail
   let exists = false;
   try {
     const origin = await fs.lstat(directory);
-    if (!origin.isDirectory() || origin.isSymbolicLink()) {
+    if (!origin.isDirectory() || origin.isSymbolicLink() || path.relative(directory, await fs.realpath(directory)) !== '') {
       return { name: '', description: '', problem: 'La carpeta de origen cambió.', unavailable: true };
     }
     exists = true;
@@ -57,5 +57,5 @@ export async function readSkill(directory: string): Promise<Manifest & { unavail
 }
 
 export function skillTitle(skill: Skill, manifest: Manifest): string {
-  return skill.title || manifest.name || path.basename(skill.origin.directory);
+  return skill.title || manifest.name || skill.manifestTitle || path.basename(skill.origin.directory);
 }

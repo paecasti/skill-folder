@@ -36,9 +36,10 @@ class LibraryView {
     const folder = this.project.active();
     const installed = await this.project.snapshot(data, folder);
     const rows = await Promise.all(data.skills.map(async skill => {
-      const manifest = await readSkill(skill.origin.directory).catch(error => ({
+      let manifest = await readSkill(skill.origin.directory).catch(error => ({
         name: '', description: '', problem: error.message, unavailable: true,
       }));
+      if (manifest.unavailable) manifest = { ...manifest, description: skill.description || '' };
       const installation = await this.project.status(installed, folder, skill, manifest);
       return { skill, manifest, installation, title: skillTitle(skill, manifest) };
     }));
@@ -46,11 +47,12 @@ class LibraryView {
   }
 
   async getChildren(parent) {
-    if (parent?.kind === 'skill') return [];
+    if (parent && parent.kind !== 'category') return [];
     const { data, rows } = await (this.snapshot ??= this.load());
     const id = parent?.id ?? null;
     const query = normalized(this.query);
     const matches = rows.filter(row => normalized(`${row.title}\n${row.manifest.description}`).includes(query));
+    if (!parent && query && !matches.length) return [{ kind: 'message' }];
     const folders = data.categories.filter(category => category.parent === id).filter(category => {
       if (!query) return true;
       const branch = categoryBranch(data, category.id);
@@ -64,6 +66,7 @@ class LibraryView {
   }
 
   getTreeItem(node) {
+    if (node.kind === 'message') return new vscode.TreeItem('No se encontraron skills para esta búsqueda.');
     if (node.kind === 'category') {
       const item = new vscode.TreeItem(node.name, this.query ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
       item.id = node.id;
@@ -236,6 +239,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
         return;
       }
       data.skills.push({ id: randomUUID(), origin: { kind: 'linked', directory: selected.directory }, categories: category ? [category] : [],
+        manifestTitle: selected.manifest.name, description: selected.manifest.description,
         installationName: selected.manifest.problem ? undefined : selected.manifest.name });
     });
     refresh();
@@ -250,6 +254,9 @@ function registerLibrary(context, catalog, library, view, refresh) {
       const skill = getSkill(data, node.skill.id);
       if (skill.origin.kind !== 'linked') throw new Error('Solo se pueden volver a vincular las referencias locales.');
       skill.origin.directory = selected.directory;
+      skill.manifestTitle = selected.manifest.name;
+      skill.description = selected.manifest.description;
+      if (!selected.manifest.problem) skill.installationName ??= selected.manifest.name;
     });
     refresh();
   });
@@ -274,6 +281,8 @@ function registerLibrary(context, catalog, library, view, refresh) {
   });
   command('edit', async node => {
     const skill = getSkill(await catalog.read(), node.skill.id);
+    const manifest = await readSkill(skill.origin.directory);
+    if (manifest.unavailable) throw new Error(manifest.problem);
     const file = path.join(skill.origin.directory, 'SKILL.md');
     const entry = await fs.lstat(file);
     if (!entry.isFile() || entry.isSymbolicLink()) throw new Error('SKILL.md debe ser un archivo de la carpeta.');
@@ -317,4 +326,20 @@ function registerLibrary(context, catalog, library, view, refresh) {
   return command;
 }
 
-module.exports = { LibraryView, pickCategory, pickDirectory, registerLibrary };
+async function rememberSavedSkill(catalog, document) {
+  if (document.uri.scheme !== 'file' || path.basename(document.uri.fsPath) !== 'SKILL.md') return;
+  const directory = path.dirname(document.uri.fsPath);
+  const matches = skill => path.relative(skill.origin.directory, directory) === '';
+  if (!(await catalog.read()).skills.some(matches)) return;
+  const manifest = await readSkill(directory);
+  if (manifest.unavailable) return;
+  await catalog.update(data => {
+    for (const skill of data.skills.filter(matches)) {
+      skill.manifestTitle = manifest.name;
+      skill.description = manifest.description;
+      if (!manifest.problem) skill.installationName ??= manifest.name;
+    }
+  });
+}
+
+module.exports = { LibraryView, pickDirectory, registerLibrary, rememberSavedSkill };

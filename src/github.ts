@@ -161,6 +161,7 @@ export class GitHub {
     if (!source.folders.includes(folder) || manifest.problem) throw new Error('Selecciona una skill válida.');
     const repository = `https://github.com/${source.owner}/${source.repo}`;
     return addManaged(catalog, category, directory => ({ installationName: manifest.name,
+      manifestTitle: manifest.name, description: manifest.description,
       origin: { kind: 'github', directory, repository, folder, revision: source.revision },
     }), async directory => {
       const prefix = folder ? `${folder}/` : '';
