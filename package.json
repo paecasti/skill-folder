@@ -1,0 +1,41 @@
+{
+  "name": "pluginskills",
+  "displayName": "PluginSkills",
+  "description": "Biblioteca personal de skills para instalar por proyecto.",
+  "version": "0.1.0",
+  "publisher": "pluginskills",
+  "private": true,
+  "engines": { "vscode": "^1.95.0" },
+  "categories": ["Other"],
+  "extensionKind": ["ui"],
+  "main": "./out/src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": { "supported": true },
+    "virtualWorkspaces": { "supported": false }
+  },
+  "scripts": {
+    "build": "tsc -p .",
+    "test": "npm run build && node --test out/test/*.test.js",
+    "watch": "tsc -p . --watch"
+  },
+  "devDependencies": {
+    "@types/node": "20.19.39",
+    "typescript": "5.9.3"
+  },
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "pluginSkills", "title": "PluginSkills", "icon": "media/library.svg" }]
+    },
+    "views": {
+      "pluginSkills": [
+        { "id": "pluginSkills.library", "name": "Mi biblioteca", "icon": "media/library.svg" },
+        { "id": "pluginSkills.project", "name": "En este proyecto" }
+      ]
+    },
+    "viewsWelcome": [
+      { "view": "pluginSkills.library", "contents": "Tu biblioteca de skills está vacía." },
+      { "view": "pluginSkills.project", "contents": "Abre una carpeta local para instalar skills.\n[Abrir carpeta…](command:vscode.openFolder)", "when": "!pluginSkills.hasProject" },
+      { "view": "pluginSkills.project", "contents": "Este proyecto no tiene instalaciones de PluginSkills.", "when": "pluginSkills.hasProject" }
+    ]
+  }
+}
