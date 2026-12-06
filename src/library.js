@@ -1,0 +1,230 @@
+const vscode = require('vscode');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const { randomUUID } = require('node:crypto');
+const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, saveCategory } = require('./catalog');
+const { readSkill, skillTitle } = require('./manifest');
+
+const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
+const normalized = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es');
+
+class LibraryView {
+  changed = new vscode.EventEmitter();
+  onDidChangeTreeData = this.changed.event;
+  query = '';
+
+  constructor(catalog) {
+    this.catalog = catalog;
+  }
+
+  refresh() {
+    this.changed.fire(undefined);
+  }
+
+  async getChildren(parent) {
+    if (parent?.kind === 'skill') return [];
+    const data = await this.catalog.read();
+    const id = parent?.id ?? null;
+    const query = normalized(this.query);
+    const rows = await Promise.all(data.skills.map(async skill => {
+      const manifest = await readSkill(skill.origin.directory).catch(error => ({
+        name: '', description: '', problem: error.message, unavailable: true,
+      }));
+      return { skill, manifest, title: skillTitle(skill, manifest) };
+    }));
+    const matches = rows.filter(row => normalized(`${row.title}\n${row.manifest.description}`).includes(query));
+    const folders = data.categories.filter(category => category.parent === id).filter(category => {
+      if (!query) return true;
+      const branch = categoryBranch(data, category.id);
+      return matches.some(row => row.skill.categories.some(member => branch.has(member)));
+    }).sort((a, b) => compare(a.name, b.name));
+    const skills = matches.filter(row => id === null ? !row.skill.categories.length : row.skill.categories.includes(id));
+    return [
+      ...folders.map(category => ({ kind: 'category', id: category.id, name: category.name })),
+      ...skills.sort((a, b) => compare(a.title, b.title)).map(row => ({ kind: 'skill', category: id, ...row })),
+    ];
+  }
+
+  getTreeItem(node) {
+    if (node.kind === 'category') {
+      const item = new vscode.TreeItem(node.name, this.query ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed);
+      item.id = node.id;
+      item.iconPath = new vscode.ThemeIcon('folder');
+      item.contextValue = 'pluginSkillsCategory';
+      return item;
+    }
+    const { skill, manifest, title, category } = node;
+    const item = new vscode.TreeItem(title);
+    item.id = `${skill.id}/${category ?? ''}`;
+    item.contextValue = manifest.unavailable ? 'pluginSkillsUnavailable' : 'pluginSkillsFavorite';
+    item.description = manifest.unavailable ? 'Origen no disponible' : manifest.problem ? 'Borrador' : undefined;
+    item.tooltip = [title, manifest.description, skill.origin.directory, skill.installationName || manifest.name, manifest.problem]
+      .filter(Boolean).join('\n');
+    item.iconPath = new vscode.ThemeIcon('book');
+    item.command = { command: 'pluginSkills.details', title: 'Ver detalles', arguments: [node] };
+    return item;
+  }
+}
+
+async function pickDirectory(label) {
+  const [uri] = await vscode.window.showOpenDialog({
+    canSelectFiles: false, canSelectFolders: true, canSelectMany: false, openLabel: label,
+  }) ?? [];
+  if (!uri) return;
+  if (uri.scheme !== 'file') throw new Error('Selecciona una carpeta del equipo.');
+  return fs.realpath(uri.fsPath);
+}
+
+async function pickCategory(data, { exclude = new Set(), root = false, placeHolder } = {}) {
+  const items = data.categories.filter(category => !exclude.has(category.id)).map(category => ({
+    label: categoryPath(data, category.id), id: category.id,
+  })).sort((a, b) => compare(a.label, b.label));
+  if (root) items.unshift({ label: 'Raíz de Mi biblioteca', id: null });
+  if (!items.length) {
+    await vscode.window.showInformationMessage('No hay otra carpeta disponible en la biblioteca.');
+    return;
+  }
+  return vscode.window.showQuickPick(items, { placeHolder });
+}
+
+async function selectLocalSkill(label) {
+  const directory = await pickDirectory(label);
+  if (!directory) return;
+  const manifest = await readSkill(directory);
+  if (manifest.unavailable || manifest.problem === 'Falta SKILL.md.' || manifest.problem === 'SKILL.md debe ser un archivo de la carpeta.') {
+    throw new Error('Selecciona una carpeta que contenga un archivo SKILL.md.');
+  }
+  return { directory, manifest };
+}
+
+function registerLibrary(context, catalog, library, view, refresh) {
+  function command(id, run) {
+    context.subscriptions.push(vscode.commands.registerCommand(`pluginSkills.${id}`, async (...args) => {
+      try {
+        await run(...args);
+      } catch (error) {
+        void vscode.window.showErrorMessage(`PluginSkills · ${error.message ?? error}`);
+      }
+    }));
+  }
+
+  command('search', async () => {
+    const value = await vscode.window.showInputBox({ prompt: 'Buscar por título o descripción', value: library.query });
+    if (value === undefined) return;
+    library.query = value.trim();
+    view.description = library.query || undefined;
+    library.refresh();
+  });
+  command('clearSearch', () => {
+    library.query = '';
+    view.description = undefined;
+    library.refresh();
+  });
+  command('refresh', refresh);
+  command('newCategory', async node => {
+    const name = (await vscode.window.showInputBox({ prompt: 'Nombre de la carpeta' }))?.trim();
+    if (!name) return;
+    await catalog.update(data => saveCategory(data, { id: randomUUID(), parent: node?.id ?? null, name }));
+    refresh();
+  });
+  command('renameCategory', async node => {
+    const name = (await vscode.window.showInputBox({ prompt: 'Nombre de la carpeta', value: node.name }))?.trim();
+    if (!name) return;
+    await catalog.update(data => saveCategory(data, { ...getCategory(data, node.id), name }));
+    refresh();
+  });
+  command('moveCategory', async node => {
+    const data = await catalog.read();
+    const category = getCategory(data, node.id);
+    const exclude = categoryBranch(data, category.id);
+    if (category.parent) exclude.add(category.parent);
+    const target = await pickCategory(data, { exclude, root: category.parent !== null, placeHolder: 'Mover carpeta a…' });
+    if (!target) return;
+    await catalog.update(current => saveCategory(current, { ...getCategory(current, node.id), parent: target.id }));
+    refresh();
+  });
+  command('deleteCategory', async node => {
+    const action = await vscode.window.showWarningMessage(`¿Eliminar la carpeta «${node.name}» y sus subcarpetas?`, {
+      modal: true, detail: 'Las skills sin otra categoría volverán a la raíz de la biblioteca.',
+    }, 'Eliminar carpeta');
+    if (!action) return;
+    await catalog.update(data => removeCategory(data, node.id));
+    refresh();
+  });
+  command('addSkill', async node => {
+    const choice = await vscode.window.showQuickPick(['Vincular carpeta local'], { placeHolder: 'Añadir skill' });
+    if (choice) await vscode.commands.executeCommand('pluginSkills.link', node);
+  });
+  command('link', async node => {
+    const selected = await selectLocalSkill('Vincular carpeta local');
+    if (!selected) return;
+    await catalog.update(data => {
+      const category = node?.kind === 'category' ? getCategory(data, node.id).id : null;
+      const existing = data.skills.find(skill => skill.origin.directory === selected.directory);
+      if (existing) {
+        if (category !== null) classify(data, existing.id, category);
+        return;
+      }
+      data.skills.push({ id: randomUUID(), origin: { kind: 'linked', directory: selected.directory }, categories: category ? [category] : [] });
+    });
+    refresh();
+  });
+  command('relink', async node => {
+    const selected = await selectLocalSkill('Volver a vincular');
+    if (!selected) return;
+    await catalog.update(data => {
+      if (data.skills.some(skill => skill.id !== node.skill.id && skill.origin.directory === selected.directory)) {
+        throw new Error('Esa carpeta ya está vinculada a otra favorita.');
+      }
+      getSkill(data, node.skill.id).origin.directory = selected.directory;
+    });
+    refresh();
+  });
+  command('details', async node => {
+    const choices = [{ label: node.manifest.unavailable ? 'Volver a vincular' : 'Editar', id: node.manifest.unavailable ? 'relink' : 'edit' }];
+    const detail = [node.manifest.description, node.skill.origin.directory, node.skill.installationName || node.manifest.name, node.manifest.problem].filter(Boolean).join(' · ');
+    const choice = await vscode.window.showQuickPick(choices.map(item => ({ ...item, detail })), { title: node.title });
+    if (choice) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
+  });
+  command('edit', async node => {
+    const skill = getSkill(await catalog.read(), node.skill.id);
+    const file = path.join(skill.origin.directory, 'SKILL.md');
+    const entry = await fs.lstat(file);
+    if (!entry.isFile() || entry.isSymbolicLink()) throw new Error('SKILL.md debe ser un archivo de la carpeta.');
+    await vscode.window.showTextDocument(vscode.Uri.file(file));
+  });
+  command('renameSkill', async node => {
+    const title = (await vscode.window.showInputBox({ prompt: 'Título en la biblioteca', value: node.title }))?.trim();
+    if (!title) return;
+    await catalog.update(data => { getSkill(data, node.skill.id).title = title; });
+    refresh();
+  });
+  for (const [id, moving] of [['addMembership', false], ['moveMembership', true]]) {
+    command(id, async node => {
+      const data = await catalog.read();
+      const skill = getSkill(data, node.skill.id);
+      const target = await pickCategory(data, {
+        exclude: new Set(skill.categories), root: moving && !!node.category && skill.categories.length === 1,
+        placeHolder: moving ? 'Mover esta aparición a…' : 'Añadir también a…',
+      });
+      if (!target) return;
+      await catalog.update(current => classify(current, skill.id, target.id, moving ? node.category : undefined));
+      refresh();
+    });
+  }
+  command('removeMembership', async node => {
+    await catalog.update(data => classify(data, node.skill.id, null, node.category));
+    refresh();
+  });
+  command('deleteSkill', async node => {
+    const action = await vscode.window.showWarningMessage(`¿Eliminar «${node.title}» de la biblioteca?`, {
+      modal: true, detail: `Se quitará la referencia a ${node.skill.origin.directory}.`,
+    }, 'Eliminar de la biblioteca');
+    if (!action) return;
+    await catalog.update(data => { data.skills = data.skills.filter(skill => skill.id !== node.skill.id); });
+    refresh();
+  });
+  return command;
+}
+
+module.exports = { LibraryView, pickCategory, pickDirectory, registerLibrary };
