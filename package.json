@@ -193,6 +193,12 @@
         "icon": "$(remove)"
       },
       {
+        "command": "pluginSkills.openInChat",
+        "title": "Open in Chat",
+        "category": "PluginSkills",
+        "icon": "$(comment-discussion)"
+      },
+      {
         "command": "pluginSkills.create",
         "title": "Create Locally",
         "category": "PluginSkills"
@@ -320,7 +326,17 @@
         {
           "command": "pluginSkills.withdraw",
           "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
-          "group": "inline"
+          "group": "inline@2"
+        },
+        {
+          "command": "pluginSkills.openInChat",
+          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "pluginSkills.openInChat",
+          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "group": "1_chat"
         },
         {
           "command": "pluginSkills.reveal",
@@ -383,6 +399,10 @@
         },
         {
           "command": "pluginSkills.withdraw",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.openInChat",
           "when": "false"
         },
         {

@@ -2,6 +2,7 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { getSkill } = require('./catalog');
+const { codexChatLink } = require('./codex-chat');
 const { entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
 const { defaultSkillsPath, destinationFor, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
 const { readSkill } = require('./manifest');
@@ -91,11 +92,16 @@ class ProjectView {
     item.tooltip = node.record.destination;
     item.iconPath = new vscode.ThemeIcon('package');
     item.contextValue = `pluginSkillsProject_${node.state}`;
+    if (['installed', 'modified', 'updated'].includes(node.state)) {
+      item.command = { command: 'pluginSkills.openInChat', title: 'Open in Chat', arguments: [node] };
+    }
     return item;
   }
 }
 
 function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
+  let lastChatOpen;
+
   function updateContext() {
     tree.description = project.active()?.name;
     return vscode.commands.executeCommand('setContext', 'pluginSkills.projectNeedsSelection', localRoots().length > 1 && !project.active());
@@ -113,6 +119,21 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
   });
   command('selectProject', async () => {
     if (await project.choose()) refresh();
+  });
+  command('openInChat', async node => {
+    const launch = { destination: node.record.destination, startedAt: Date.now(), pending: true };
+    // A double-click can fire both the single-click and double-click open events.
+    if (lastChatOpen?.destination === launch.destination &&
+      (lastChatOpen.pending || launch.startedAt - lastChatOpen.startedAt < 1_000)) return;
+    lastChatOpen = launch;
+    try {
+      const link = await codexChatLink(catalog, node.record);
+      // The string form preserves the encoded query through VS Code's external opener.
+      const opened = await vscode.env.openExternal(link);
+      if (!opened) throw new Error('Could not open Codex. Check that the desktop app is installed.');
+    } finally {
+      launch.pending = false;
+    }
   });
   command('install', async node => {
     const folder = await project.choose();

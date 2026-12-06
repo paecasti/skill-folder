@@ -5,6 +5,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, TestContext } from 'node:test';
 import { Catalog } from '../src/catalog';
+import { codexChatLink } from '../src/codex-chat';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
 import { destinationFor, inspect, install, reconcile, withdraw } from '../src/installations';
 import { createDraft, deleteFavorite } from '../src/managed';
@@ -48,9 +49,26 @@ test('projects get separate, verified copies and directory substitutions are con
   await fs.cp(moved, destination, { recursive: true });
   assert.equal(await fingerprint(moved), await fingerprint(destination));
   assert.equal(await inspect(first, skill), 'conflict');
+  await assert.rejects(codexChatLink(catalog, first), /Could not verify the installation/);
   assert.equal(await inspect(secondRecord, skill), 'updated');
   await fs.rm(destination, { recursive: true });
   assert.equal(await inspect(first, skill), 'available');
+});
+
+test('opening a skill in Codex prepares a new chat in the installed project', async t => {
+  const { base, source, catalog, skill } = await fixture(t);
+  const project = path.join(base, 'Café & notes #2 + drafts');
+  await fs.mkdir(project);
+  const destination = destinationFor(project, defaultPath, 'review');
+  await install(catalog, project, defaultPath, skill.id, destination, check);
+  const [record] = (await catalog.read()).installations!;
+  await fs.writeFile(path.join(source, 'SKILL.md'), manifest.replace('name: review', 'name: updated-source'));
+  await fs.writeFile(path.join(destination, 'resource.txt'), 'edited in project');
+  const url = new URL(await codexChatLink(catalog, record));
+  assert.equal(`${url.protocol}//${url.host}${url.pathname}`, 'codex://threads/new');
+  assert.deepEqual(Object.fromEntries(url.searchParams), { path: project, prompt: '$review' });
+  await fs.writeFile(path.join(destination, 'SKILL.md'), 'Incomplete skill');
+  await assert.rejects(codexChatLink(catalog, record), /missing its YAML front matter/);
 });
 
 test('cancellation, write errors and competing installs leave only one complete copy', async t => {
@@ -157,6 +175,7 @@ test('withdrawal preserves substitutions and works after the favorite is deleted
   await catalog.update(data => { data.skills = []; });
   await withdraw(catalog, record);
   assert.equal(await entry(destination), undefined);
+  await assert.rejects(codexChatLink(catalog, record), /no longer in the project/);
 });
 
 test('recovery restores a withdrawal interrupted after moving the directory', async t => {
