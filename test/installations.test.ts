@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
+import { readdirSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, TestContext } from 'node:test';
@@ -54,14 +55,21 @@ test('projects get separate, verified copies and directory substitutions are con
 
 test('cancellation, write errors and competing installs leave only one complete copy', async t => {
   const { root, catalog, skill, destination } = await fixture(t);
-  for (const message of ['cancelled', 'write failed']) {
-    let checkpoints = 0;
-    await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, () => {
-      if (++checkpoints === 4) throw new Error(message);
-    }), new RegExp(message));
-    assert.equal(await entry(destination), undefined);
-    assert.deepEqual(await fs.readdir(root), []);
-  }
+  let checkpoints = 0;
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, () => {
+    if (++checkpoints === 4) throw new Error('cancelled');
+  }), /cancelled/);
+  assert.equal(await entry(destination), undefined);
+  assert.deepEqual(await fs.readdir(root), []);
+  checkpoints = 0;
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, () => {
+    if (++checkpoints === 2) {
+      const [staging] = readdirSync(root);
+      writeFileSync(path.join(root, staging, 'resource.txt'), 'archivo que bloquea la escritura');
+    }
+  }), { code: 'EEXIST' });
+  assert.equal(await entry(destination), undefined);
+  assert.deepEqual(await fs.readdir(root), []);
   const results = await Promise.allSettled([
     install(catalog, root, defaultPath, skill.id, destination, check),
     install(new Catalog(catalog.directory), root, defaultPath, skill.id, destination, check),
@@ -80,6 +88,21 @@ test('destination publishing preserves occupied directories and blocks unsafe pa
   await assert.rejects(publishDirectory(source, destination), /ocupado/);
   assert.equal(identityOf(await entry(destination)), identity);
   await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /ocupado/);
+});
+
+test('a linked destination ancestor and linked origin resources cannot escape the allowed trees', async t => {
+  const { root, source, base, catalog, skill, destination } = await fixture(t);
+  const outside = path.join(base, 'outside');
+  await fs.mkdir(outside);
+  const type = process.platform === 'win32' ? 'junction' : 'dir';
+  const agent = path.join(root, '.agents');
+  await fs.symlink(outside, agent, type);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /enlace/);
+  assert.deepEqual(await fs.readdir(outside), []);
+  await fs.unlink(agent);
+  await fs.symlink(outside, path.join(source, 'linked'), type);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /enlace/);
+  assert.equal(await entry(destination), undefined);
 });
 
 test('reconciliation adopts a published directory after a journaled interruption', async t => {
@@ -134,6 +157,18 @@ test('withdrawal preserves substitutions and works after the favorite is deleted
   await catalog.update(data => { data.skills = []; });
   await withdraw(catalog, record);
   assert.equal(await entry(destination), undefined);
+});
+
+test('recovery restores a withdrawal interrupted after moving the directory', async t => {
+  const { root, catalog, skill, destination } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const holding = await fs.mkdtemp(path.join(root, '.pluginskills-'));
+  const identity = identityOf(await entry(holding))!;
+  await catalog.update(data => { data.installations![0].retiring = { directory: holding, identity }; });
+  await publishDirectory(destination, path.join(holding, 'skill'));
+  await reconcile(catalog, root);
+  assert.equal(await inspect((await catalog.read()).installations![0], skill), 'installed');
+  assert.equal(await entry(holding), undefined);
 });
 
 test('private drafts survive a restart, install with resources and can be deleted separately', async t => {
