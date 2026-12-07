@@ -34,13 +34,13 @@ class LibraryView {
   async load() {
     const data = await this.catalog.read();
     const folder = this.project.active();
-    const installed = await this.project.snapshot(data, folder);
+    const projectSnapshot = await this.project.snapshot(data, folder);
     const rows = await Promise.all(data.skills.map(async skill => {
       let manifest = await readSkill(skill.origin.directory).catch(error => ({
         name: '', description: '', problem: error.message, unavailable: true,
       }));
       if (manifest.unavailable) manifest = { ...manifest, description: skill.description || '' };
-      const installation = await this.project.status(installed, folder, skill, manifest);
+      const installation = await this.project.status(projectSnapshot, folder, skill, manifest);
       return { skill, manifest, installation, title: skillTitle(skill, manifest) };
     }));
     return { data, rows };

@@ -10,6 +10,7 @@ const { readSkill } = require('./manifest');
 const stateLabel = {
   installed: 'Installed', occupied: 'Destination occupied', conflict: 'Destination conflict',
   modified: 'Modified in project', updated: 'Library version updated', pending: 'Operation in progress',
+  projectUnavailable: 'Project unavailable',
 };
 
 function localRoots() {
@@ -18,6 +19,18 @@ function localRoots() {
 
 function configuredPath(folder) {
   return vscode.workspace.getConfiguration('pluginSkills', folder.uri).get('installationPath', defaultSkillsPath);
+}
+
+async function resolveWorkspaceRoot(folder) {
+  if (!folder) return {};
+  try {
+    const root = await fs.realpath(folder.uri.fsPath);
+    const directory = await fs.opendir(root);
+    await directory.close();
+    return { root };
+  } catch (error) {
+    return { problem: `Cannot open project folder ${folder.uri.fsPath}\n${error.message}` };
+  }
 }
 
 class ProjectView {
@@ -54,23 +67,23 @@ class ProjectView {
   }
 
   async snapshot(data, folder) {
-    if (!folder) return [];
-    const root = await fs.realpath(folder.uri.fsPath);
+    const { root, problem } = await resolveWorkspaceRoot(folder);
+    if (!root) return { problem, rows: [] };
     const rows = await Promise.all((data.installations ?? []).filter(record => samePath(record.root, root)).map(async record => ({
       record, state: await inspect(record, data.skills.find(skill => skill.id === record.skillId)),
     })));
-    return rows.filter(row => row.state !== 'available');
+    return { root, rows: rows.filter(row => row.state !== 'available') };
   }
 
-  async status(rows, folder, skill, manifest) {
-    if (!folder) return { state: 'available' };
+  async status({ root, problem, rows }, folder, skill, manifest) {
+    if (problem) return { state: 'projectUnavailable', problem };
+    if (!root) return { state: 'available' };
     const managed = rows.find(row => row.record.skillId === skill.id);
     if (managed) return { ...managed, destination: managed.record.destination };
     const name = skill.installationName || manifest.name;
     if (!name || manifest.problem) return { state: 'available' };
     let destination;
     try {
-      const root = await fs.realpath(folder.uri.fsPath);
       destination = destinationFor(root, configuredPath(folder), name);
       await checkedDirectory(root, path.dirname(destination));
       return { state: await entry(destination) ? 'occupied' : 'available', destination };
@@ -82,10 +95,17 @@ class ProjectView {
   async getChildren(node) {
     if (node) return [];
     const data = await this.catalog.read();
-    return (await this.snapshot(data, this.active())).sort((a, b) => a.record.title.localeCompare(b.record.title, 'es'));
+    const { rows, problem } = await this.snapshot(data, this.active());
+    if (problem) return [{ problem }];
+    return rows.sort((a, b) => a.record.title.localeCompare(b.record.title, 'es'));
   }
 
   getTreeItem(node) {
+    if (node.problem) {
+      const item = new vscode.TreeItem(stateLabel.projectUnavailable);
+      item.tooltip = node.problem;
+      return item;
+    }
     const item = new vscode.TreeItem(node.record.title);
     item.id = node.record.destination;
     item.description = stateLabel[node.state];
@@ -109,7 +129,8 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
 
   const recover = async () => {
     for (const folder of localRoots()) {
-      await reconcile(catalog, await fs.realpath(folder.uri.fsPath));
+      const { root } = await resolveWorkspaceRoot(folder);
+      if (root) await reconcile(catalog, root);
     }
   };
 
