@@ -2,6 +2,10 @@
 
 PluginSkills is a desktop VS Code extension for keeping a personal skill library across projects. Saving a favorite writes to the library. Installing it copies the skill into the selected project, where an agent can discover it. A skill can appear in several library folders while retaining one editable source.
 
+## Branches and pull requests
+
+For each new change, create a dedicated branch from the intended target branch. Commit and push the change on that branch, then open a pull request from it into the target branch. When addressing feedback on an existing pull request, check out its head branch and push the follow-up commits there so they appear in the same review.
+
 ## Reviewing a change
 
 1. Read the PR or task, identify its target branch, and inspect the diff against that base. For a working-tree review, include staged and unstaged changes. Use the [specification](SPEC.md) to check expected behavior and the [solution proposal](PROPUESTA-DE-SOLUCION.md) for the reasoning behind it.
