@@ -23,6 +23,8 @@ In **In This Project**, right-click an installation and choose **Compare with Li
 
 With the built-in Chat enabled in VS Code 1.109 or later, open an installed skill in **In This Project** or use **Open in Chat**. PluginSkills starts a new conversation in VS Code Chat with `/skill-name` ready to edit or send. The installed skill must be visible to VS Code Chat. [Use Agent Skills in VS Code](https://code.visualstudio.com/docs/agent-customization/agent-skills)
 
+When Chat is unavailable, opening an installed skill in **In This Project** opens the selected copy's `SKILL.md` in the editor.
+
 ## Validation
 
 See the [validation report](VALIDACION.md) for completed checks and instructions for running the VS Code and Codex tests.

@@ -1,29 +1,15 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Catalog, Installation } from './catalog';
-import { checkedDirectory, entry, fileFingerprint, identityOf, openRegularFile, portableSegment, samePath, skillEntries } from './filesystem';
+import { checkedDirectory, fileFingerprint, openRegularFile, portableSegment, samePath, skillEntries } from './filesystem';
+import { getVerifiedInstallation, verifyInstallation } from './installations';
 
 type ComparisonSides = { record: Installation; source: string };
 type UnavailableSource = { unavailable: true; source?: string };
 
-async function verifyInstallation(record: Installation): Promise<void> {
-  if (record.staging || record.retiring || !record.identity || samePath(record.root, record.destination)) {
-    throw new Error('Could not verify the selected installation. Refresh and try again.');
-  }
-  await checkedDirectory(record.root, record.destination);
-  if (identityOf(await entry(record.destination)) !== record.identity) {
-    throw new Error('Could not verify the selected installation. Refresh and try again.');
-  }
-}
-
 async function comparisonSides(catalog: Catalog, selected: Installation): Promise<ComparisonSides | UnavailableSource> {
   const data = await catalog.read();
-  const record = data.installations?.find(installation =>
-    samePath(installation.root, selected.root) && samePath(installation.destination, selected.destination) &&
-    installation.skillId === selected.skillId && installation.identity === selected.identity);
-  if (!record) throw new Error('The selected installation is no longer in the project. Refresh and try again.');
-  await verifyInstallation(record);
-
+  const record = await getVerifiedInstallation(data, selected);
   const source = data.skills.find(skill => skill.id === record.skillId)?.origin.directory;
   if (!source) return { unavailable: true };
   try {
