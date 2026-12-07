@@ -74,6 +74,33 @@ test('projects get separate, verified copies and directory substitutions are con
   assert.equal(await inspect(first, skill), 'available');
 });
 
+test('a renamed source installs under its current manifest name and keeps the older copy', async t => {
+  const { root, second, source, destination, catalog, skill } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  await fs.writeFile(path.join(destination, 'resource.txt'), 'existing project edit');
+  const oldRecord = (await catalog.read()).installations![0];
+  const renamed = 'renamed-review';
+  const updatedManifest = manifest.replace('name: review', `name: ${renamed}`);
+  await fs.writeFile(path.join(source, 'SKILL.md'), updatedManifest);
+
+  const oldDestination = destinationFor(second, defaultPath, 'review');
+  await assert.rejects(install(catalog, second, defaultPath, skill.id, oldDestination, check), /destination changed/);
+  const newDestination = destinationFor(second, defaultPath, renamed);
+  await fs.mkdir(newDestination, { recursive: true });
+  await fs.writeFile(path.join(newDestination, 'keep.txt'), 'unrelated');
+  await assert.rejects(install(catalog, second, defaultPath, skill.id, newDestination, check), /occupied/);
+  assert.equal(await fs.readFile(path.join(newDestination, 'keep.txt'), 'utf8'), 'unrelated');
+  await fs.rename(newDestination, path.join(second, 'moved-occupant'));
+  await install(catalog, second, defaultPath, skill.id, newDestination, check);
+
+  const [preserved, installed] = (await catalog.read()).installations!;
+  assert.deepEqual(preserved, oldRecord);
+  assert.equal(await fs.readFile(path.join(destination, 'resource.txt'), 'utf8'), 'existing project edit');
+  assert.equal(await entry(oldDestination), undefined);
+  assert.equal(path.basename(installed.destination), (await readSkill(installed.destination)).name);
+  assert.equal(await fs.readFile(path.join(installed.destination, 'SKILL.md'), 'utf8'), updatedManifest);
+});
+
 test('opening a skill starts a new VS Code chat with an unsent invocation of the installed copy', async t => {
   const { root, source, destination, catalog, skill } = await fixture(t);
   await install(catalog, root, defaultPath, skill.id, destination, check);
@@ -89,6 +116,8 @@ test('opening a skill starts a new VS Code chat with an unsent invocation of the
   const older = editorChat('1.108.0');
   await assert.rejects(openSkillChat(catalog, record, older.editor), /requires VS Code 1\.109/);
   assert.deepEqual(older.calls, []);
+  await fs.writeFile(path.join(destination, 'SKILL.md'), manifest.replace('name: review', 'name: edited-copy'));
+  await assert.rejects(openSkillChat(catalog, record, editor), /folder must match the name/);
   await fs.writeFile(path.join(destination, 'SKILL.md'), 'Incomplete skill');
   await assert.rejects(openSkillChat(catalog, record, editor), /missing its YAML front matter/);
   assert.equal(calls.length, 2);

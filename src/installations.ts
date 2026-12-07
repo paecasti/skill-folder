@@ -225,7 +225,7 @@ export async function install(
     const skill = getSkill(data, skillId);
     const manifest = await readSkill(skill.origin.directory);
     if (manifest.problem) throw new Error(manifest.problem);
-    const name = skill.installationName || manifest.name;
+    const name = manifest.name;
     const destination = destinationFor(root, configured, name);
     if (!samePath(destination, expected)) throw new Error('The destination changed. Start the installation again.');
     await recoverPending(data, root, destination);
@@ -258,7 +258,7 @@ export async function install(
       const sourceHash = await fingerprint(source, check, staging);
       record.fingerprint = await fingerprint(staging, check);
       const stagedManifest = await readSkill(staging);
-      if (sourceHash !== record.fingerprint || stagedManifest.problem || stagedManifest.name !== manifest.name) {
+      if (sourceHash !== record.fingerprint || stagedManifest.problem || stagedManifest.name !== path.basename(destination)) {
         throw new Error('The source changed during copying. Try installing again.');
       }
       await save();
@@ -272,7 +272,7 @@ export async function install(
       if (identityOf(await entry(destination)) !== record.identity) {
         throw new Error('Could not verify the identity of the installed folder.');
       }
-      skill.installationName ??= name;
+      skill.installationName = name;
       delete record.staging;
     } catch (error) {
       if (!published) {

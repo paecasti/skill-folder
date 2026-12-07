@@ -1,3 +1,4 @@
+import * as path from 'node:path';
 import { Catalog, Installation } from './catalog';
 import { samePath } from './filesystem';
 import { inspect } from './installations';
@@ -27,6 +28,9 @@ export async function openSkillChat(catalog: Catalog, selected: Installation, ed
 
   const manifest = await readSkill(record.destination);
   if (manifest.problem) throw new Error(manifest.problem);
+  if (path.basename(record.destination) !== manifest.name) {
+    throw new Error('The installed skill folder must match the name in SKILL.md before it can be opened in Chat.');
+  }
 
   await editor.commands.executeCommand('workbench.action.chat.open');
   await editor.commands.executeCommand('workbench.action.chat.newChat', {

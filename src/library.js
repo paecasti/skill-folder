@@ -80,7 +80,7 @@ class LibraryView {
     const source = manifest.unavailable ? (skill.origin.kind === 'linked' ? 'unavailable' : 'missing') : manifest.problem ? 'draft' : 'ready';
     item.contextValue = `pluginSkillsFavorite_${source}_${installation.state}`;
     item.description = [stateLabel[installation.state], manifest.unavailable ? 'Source unavailable' : source === 'draft' ? 'Draft' : ''].filter(Boolean).join(' · ');
-    item.tooltip = [title, manifest.description, originDetails(skill.origin), skill.installationName || manifest.name, manifest.problem, installation.destination, installation.problem]
+    item.tooltip = [title, manifest.description, originDetails(skill.origin), manifest.name || skill.installationName, manifest.problem, installation.destination, installation.problem]
       .filter(Boolean).join('\n');
     item.iconPath = new vscode.ThemeIcon('book');
     item.command = { command: 'pluginSkills.details', title: 'View Details', arguments: [node] };
@@ -269,7 +269,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
     else if (node.skill.origin.kind === 'linked') choices.push({ label: 'Relink Folder', id: 'relink' });
     if (!node.manifest.problem && node.installation.state === 'available') choices.push({ label: 'Install', id: 'install' });
     if (['installed', 'modified', 'updated'].includes(node.installation.state)) choices.push({ label: 'Remove from Project', id: 'withdraw' });
-    const detail = [node.manifest.description, originDetails(node.skill.origin), node.skill.installationName || node.manifest.name,
+    const detail = [node.manifest.description, originDetails(node.skill.origin), node.manifest.name || node.skill.installationName,
       stateLabel[node.installation.state], node.installation.destination, node.manifest.problem].filter(Boolean).join(' · ');
     if (!choices.length) {
       await vscode.window.showInformationMessage(detail, { modal: true });
