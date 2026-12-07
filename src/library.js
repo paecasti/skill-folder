@@ -5,7 +5,7 @@ const { randomUUID } = require('node:crypto');
 const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, saveCategory } = require('./catalog');
 const { readSkill, skillTitle } = require('./manifest');
 const { createDraft, deleteFavorite } = require('./managed');
-const { GitHub } = require('./github');
+const { ExistingGitHubImport, findGitHubImport, GitHub } = require('./github');
 const { stateLabel } = require('./project');
 
 const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
@@ -190,6 +190,24 @@ function registerLibrary(context, catalog, library, view, refresh) {
     refresh();
     await vscode.window.showTextDocument(vscode.Uri.file(path.join(skill.origin.directory, 'SKILL.md')));
   });
+  async function offerExistingImport(data, skill, category) {
+    const open = 'Open Existing';
+    const available = data.categories.filter(folder => !skill.categories.includes(folder.id));
+    const addHere = available.some(folder => folder.id === category);
+    const add = addHere ? 'Add to This Folder' : 'Also Add to…';
+    const action = await vscode.window.showInformationMessage('This GitHub skill revision is already in your library.', {
+      modal: true, detail: originDetails(skill.origin),
+    }, open, ...(available.length ? [add] : []));
+    if (action === open) await vscode.commands.executeCommand('pluginSkills.edit', { skill });
+    if (action === add) {
+      if (!addHere) {
+        await vscode.commands.executeCommand('pluginSkills.addMembership', { skill });
+        return;
+      }
+      await catalog.update(current => classify(current, skill.id, category));
+      refresh();
+    }
+  }
   command('importGitHub', async node => {
     const url = (await vscode.window.showInputBox({ prompt: 'URL of a public GitHub repository or folder' }))?.trim();
     if (!url) return;
@@ -214,10 +232,16 @@ function registerLibrary(context, catalog, library, view, refresh) {
       label: directory || 'Repository root', directory,
     })), { placeHolder: 'Choose the folder containing the skill to import' }))?.directory;
     if (folder === undefined) return;
+    const destination = node?.kind === 'category' ? node.id : null;
+    const data = await catalog.read();
+    const existing = findGitHubImport(data, source, folder);
+    if (existing) {
+      await offerExistingImport(data, existing, destination);
+      return;
+    }
     const manifest = await progress('Reading SKILL.md', signal => github.preview(source, folder, signal));
     if (!manifest) return;
-    const data = await catalog.read();
-    let category = node?.kind === 'category' ? node.id : null;
+    let category = destination;
     if (!category && data.categories.length) {
       const target = await pickCategory(data, { root: true, placeHolder: 'Where do you want to save the skill?' });
       if (!target) return;
@@ -228,8 +252,16 @@ function registerLibrary(context, catalog, library, view, refresh) {
       modal: true, detail: `${manifest.description}\n${origin}`,
     }, 'Import');
     if (!action) return;
-    const saved = await progress(`Importing ${manifest.name}`, signal => github.save(catalog, category, source, folder, manifest, signal));
-    if (saved) refresh();
+    try {
+      const saved = await progress(`Importing ${manifest.name}`, signal => github.save(catalog, category, source, folder, manifest, signal));
+      if (saved) refresh();
+    } catch (error) {
+      if (!(error instanceof ExistingGitHubImport)) throw error;
+      const current = await catalog.read();
+      const imported = findGitHubImport(current, source, folder);
+      if (!imported) throw new Error('The existing import was removed. Try importing the skill again.');
+      await offerExistingImport(current, imported, category);
+    }
   });
   command('link', async node => {
     const selected = await selectLocalSkill('Link Local Folder');

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { Catalog, Skill } from './catalog';
+import { Catalog, CatalogData, Skill } from './catalog';
 import { portableSegment } from './filesystem';
 import { addManaged } from './managed';
 import { Manifest, parseManifest } from './manifest';
@@ -29,6 +29,22 @@ interface GitHubLocation {
 }
 
 const gitSha = /^[a-f0-9]{40}$/u;
+
+function repositoryUrl(source: GitHubSource): string {
+  return `https://github.com/${source.owner}/${source.repo}`.toLowerCase();
+}
+
+export function findGitHubImport(data: CatalogData, source: GitHubSource, folder: string): Skill | undefined {
+  const repository = repositoryUrl(source);
+  return data.skills.find(({ origin }) => origin.kind === 'github' &&
+    origin.repository.toLowerCase() === repository && origin.folder === folder && origin.revision === source.revision);
+}
+
+export class ExistingGitHubImport extends Error {
+  constructor() {
+    super('This GitHub skill revision is already in your library.');
+  }
+}
 
 export function parseGitHubUrl(input: string): GitHubLocation {
   let url: URL;
@@ -159,7 +175,12 @@ export class GitHub {
     catalog: Catalog, category: string | null, source: GitHubSource, folder: string, manifest: Manifest, signal?: AbortSignal,
   ): Promise<Skill> {
     if (!source.folders.includes(folder) || manifest.problem) throw new Error('Select a valid skill.');
-    const repository = `https://github.com/${source.owner}/${source.repo}`;
+    const repository = repositoryUrl(source);
+    const requireNewImport = (data: CatalogData) => {
+      if (findGitHubImport(data, source, folder)) throw new ExistingGitHubImport();
+    };
+    signal?.throwIfAborted();
+    requireNewImport(await catalog.read());
     return addManaged(catalog, category, directory => ({ installationName: manifest.name,
       manifestTitle: manifest.name, description: manifest.description,
       origin: { kind: 'github', directory, repository, folder, revision: source.revision },
@@ -188,6 +209,6 @@ export class GitHub {
         }
       }
       signal?.throwIfAborted();
-    }, signal);
+    }, signal, requireNewImport);
   }
 }
