@@ -210,6 +210,11 @@
         "icon": "$(comment-discussion)"
       },
       {
+        "command": "pluginSkills.openInstalledSkill",
+        "title": "Open Installed SKILL.md",
+        "category": "PluginSkills"
+      },
+      {
         "command": "pluginSkills.create",
         "title": "Create Locally",
         "category": "PluginSkills"
@@ -346,12 +351,12 @@
         },
         {
           "command": "pluginSkills.openInChat",
-          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "when": "view == pluginSkills.project && pluginSkills.chatAvailable && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
           "group": "inline@1"
         },
         {
           "command": "pluginSkills.openInChat",
-          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "when": "view == pluginSkills.project && pluginSkills.chatAvailable && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
           "group": "1_chat"
         },
         {
@@ -428,6 +433,10 @@
         },
         {
           "command": "pluginSkills.openInChat",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.openInstalledSkill",
           "when": "false"
         },
         {

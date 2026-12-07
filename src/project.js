@@ -3,10 +3,10 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { getSkill } = require('./catalog');
-const { openSkillChat } = require('./chat');
+const { chatDisabledSetting, isChatAvailable, openSkillChat } = require('./chat');
 const { compareInstallation, readComparisonDiff } = require('./comparison');
 const { entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
-const { defaultSkillsPath, destinationFor, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
+const { defaultSkillsPath, destinationFor, getVerifiedInstallation, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
 const { readSkill } = require('./manifest');
 
 const stateLabel = {
@@ -52,6 +52,7 @@ class ProjectView {
   changed = new vscode.EventEmitter();
   onDidChangeTreeData = this.changed.event;
   selected;
+  chatAvailable = false;
 
   constructor(catalog, workspaceState) {
     this.catalog = catalog;
@@ -166,7 +167,10 @@ class ProjectView {
     item.iconPath = new vscode.ThemeIcon('package');
     item.contextValue = `pluginSkillsProject_${node.state}`;
     if (['installed', 'modified', 'updated'].includes(node.state)) {
-      item.command = { command: 'pluginSkills.openInChat', title: 'Open in Chat', arguments: [node] };
+      const [command, title] = this.chatAvailable
+        ? ['pluginSkills.openInChat', 'Open in Chat']
+        : ['pluginSkills.openInstalledSkill', 'Open Installed SKILL.md'];
+      item.command = { command, title, arguments: [node] };
     }
     return item;
   }
@@ -229,6 +233,7 @@ function registerComparisonFileSystem(context, scheme, documents) {
 
 function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
   let lastChatOpen;
+  let chatAvailabilityRequest = 0;
   const configuredPath = folder => project.target(folder).directory;
   const comparisonScheme = 'pluginskills-comparison';
   const comparisonDocuments = new Map();
@@ -245,6 +250,34 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     return vscode.commands.executeCommand('setContext', 'pluginSkills.projectNeedsSelection', localRoots().length > 1 && !folder);
   }
 
+  async function updateChatAvailability() {
+    const request = ++chatAvailabilityRequest;
+    const available = await isChatAvailable(vscode);
+    if (request !== chatAvailabilityRequest || available === project.chatAvailable) return;
+    project.chatAvailable = available;
+    await vscode.commands.executeCommand('setContext', 'pluginSkills.chatAvailable', available);
+    project.refresh();
+  }
+
+  async function selectedInstallation(node) {
+    const { root } = await resolveWorkspaceRoot(project.active());
+    if (!root || !node?.record || !samePath(root, node.record.root)) {
+      throw new Error('Select an installation in the current project.');
+    }
+    return node.record;
+  }
+
+  async function openInstalledSkill(node) {
+    const selected = await selectedInstallation(node);
+    const record = await getVerifiedInstallation(await catalog.read(), selected);
+    const file = path.join(record.destination, 'SKILL.md');
+    if (!(await entry(file))?.isFile() || !samePath(file, await fs.realpath(file))) {
+      throw new Error('SKILL.md must be a regular file in the selected installation.');
+    }
+    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    await vscode.window.showTextDocument(document);
+  }
+
   const recover = async () => {
     for (const folder of localRoots()) {
       const { root } = await resolveWorkspaceRoot(folder);
@@ -257,6 +290,7 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
       await recover();
     } finally {
       refresh();
+      await updateChatAvailability();
     }
   });
   command('selectProject', async () => {
@@ -304,14 +338,19 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     comparisonDocuments.set(installed.toString(), Buffer.from(`\ufeff${diff.installed}`));
     await vscode.commands.executeCommand('vscode.diff', library, installed, `${relative} (Library Source ↔ Installed Copy)`);
   });
+  command('openInstalledSkill', openInstalledSkill);
   command('openInChat', async node => {
-    const launch = { destination: node.record.destination, startedAt: Date.now(), pending: true };
+    const selected = await selectedInstallation(node);
+    const launch = { destination: selected.destination, startedAt: Date.now(), pending: true };
     // A double-click can fire both the single-click and double-click open events.
     if (lastChatOpen?.destination === launch.destination &&
       (lastChatOpen.pending || launch.startedAt - lastChatOpen.startedAt < 1_000)) return;
     lastChatOpen = launch;
     try {
-      await openSkillChat(catalog, node.record, vscode);
+      if (!await openSkillChat(catalog, selected, vscode)) {
+        await updateChatAvailability();
+        await openInstalledSkill(node);
+      }
     } finally {
       launch.pending = false;
     }
@@ -379,8 +418,9 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
   });
   context.subscriptions.push(vscode.workspace.onDidChangeConfiguration(event => {
     if (event.affectsConfiguration('pluginSkills.installationPath')) refresh();
+    if (event.affectsConfiguration(chatDisabledSetting)) void updateChatAvailability();
   }));
-  return { updateContext, recover };
+  return { updateContext, updateChatAvailability, recover };
 }
 
 module.exports = { ProjectView, localRoots, registerProject, stateLabel };

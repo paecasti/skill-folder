@@ -18,7 +18,14 @@ const check = () => {};
 
 function editorChat(version = '1.149.0') {
   const calls: unknown[][] = [];
-  const editor = { version, commands: { executeCommand: async (...args: unknown[]) => { calls.push(args); } } };
+  const editor = {
+    version,
+    workspace: { getConfiguration: () => ({ get: () => false }) },
+    commands: {
+      getCommands: async () => ['workbench.action.chat.open', 'workbench.action.chat.newChat'],
+      executeCommand: async (...args: unknown[]) => { calls.push(args); },
+    },
+  };
   return { editor, calls };
 }
 
@@ -68,7 +75,7 @@ test('projects get separate, verified copies and directory substitutions are con
   assert.equal(await fingerprint(moved), await fingerprint(destination));
   assert.equal(await inspect(first, skill), 'conflict');
   const { editor, calls } = editorChat();
-  await assert.rejects(openSkillChat(catalog, first, editor), /Could not verify the installation/);
+  await assert.rejects(openSkillChat(catalog, first, editor), /Could not verify the selected installation/);
   assert.deepEqual(calls, []);
   assert.equal(await inspect(secondRecord, skill), 'updated');
   await fs.rm(destination, { recursive: true });
@@ -186,13 +193,13 @@ test('opening a skill starts a new VS Code chat with an unsent invocation of the
   await fs.writeFile(path.join(source, 'SKILL.md'), manifest.replace('name: review', 'name: updated-source'));
   await fs.writeFile(path.join(destination, 'resource.txt'), 'edited in project');
   const { editor, calls } = editorChat();
-  await openSkillChat(catalog, record, editor);
+  assert.equal(await openSkillChat(catalog, record, editor), true);
   assert.deepEqual(calls, [
     ['workbench.action.chat.open'],
     ['workbench.action.chat.newChat', { agentMode: true, inputValue: '/review ', isPartialQuery: true }],
   ]);
   const older = editorChat('1.108.0');
-  await assert.rejects(openSkillChat(catalog, record, older.editor), /requires VS Code 1\.109/);
+  assert.equal(await openSkillChat(catalog, record, older.editor), false);
   assert.deepEqual(older.calls, []);
   await fs.writeFile(path.join(destination, 'SKILL.md'), manifest.replace('name: review', 'name: edited-copy'));
   await assert.rejects(openSkillChat(catalog, record, editor), /folder must match the name/);

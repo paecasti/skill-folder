@@ -21,6 +21,25 @@ export function destinationFor(root: string, configured: string, name: string): 
   return path.join(skillsDirectory(root, configured), name);
 }
 
+export async function verifyInstallation(record: Installation): Promise<void> {
+  if (record.staging || record.retiring || !record.identity || samePath(record.root, record.destination)) {
+    throw new Error('Could not verify the selected installation. Refresh and try again.');
+  }
+  await checkedDirectory(record.root, record.destination);
+  if (identityOf(await entry(record.destination)) !== record.identity) {
+    throw new Error('Could not verify the selected installation. Refresh and try again.');
+  }
+}
+
+export async function getVerifiedInstallation(data: CatalogData, selected: Installation): Promise<Installation> {
+  const record = data.installations?.find(installation =>
+    samePath(installation.root, selected.root) && samePath(installation.destination, selected.destination) &&
+    installation.skillId === selected.skillId && installation.identity === selected.identity);
+  if (!record) throw new Error('The selected installation is no longer in the project. Refresh and try again.');
+  await verifyInstallation(record);
+  return record;
+}
+
 export async function inspect(record: Installation, skill?: Skill): Promise<InstallationState> {
   if (record.retiring) {
     try {

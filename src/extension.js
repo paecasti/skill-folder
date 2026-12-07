@@ -37,9 +37,15 @@ async function activate(context) {
       refresh();
       void rememberSavedSkill(catalog, document).catch(error => console.error('PluginSkills:', error));
     }),
-    vscode.window.onDidChangeWindowState(state => { if (state.focused) refresh(); }),
+    vscode.extensions.onDidChange(() => { void controls.updateChatAvailability(); }),
+    vscode.window.onDidChangeWindowState(state => {
+      if (!state.focused) return;
+      refresh();
+      void controls.updateChatAvailability();
+    }),
   );
   await updateProject();
+  await controls.updateChatAvailability();
   void controls.recover().catch(error => console.error('PluginSkills:', error));
 }
 

@@ -1,41 +1,49 @@
 import * as path from 'node:path';
 import { Catalog, Installation } from './catalog';
-import { samePath } from './filesystem';
-import { inspect } from './installations';
+import { getVerifiedInstallation } from './installations';
 import { readSkill } from './manifest';
+
+const openChat = 'workbench.action.chat.open';
+const newChat = 'workbench.action.chat.newChat';
+export const chatDisabledSetting = 'chat.disableAIFeatures';
 
 interface EditorChat {
   version: string;
-  commands: { executeCommand(id: string, ...args: unknown[]): PromiseLike<unknown> };
+  workspace: { getConfiguration(): { get(key: string, fallback: boolean): boolean } };
+  commands: {
+    getCommands(): PromiseLike<string[]>;
+    executeCommand(id: string, ...args: unknown[]): PromiseLike<unknown>;
+  };
 }
 
-export async function openSkillChat(catalog: Catalog, selected: Installation, editor: EditorChat): Promise<void> {
+export async function isChatAvailable(editor: EditorChat): Promise<boolean> {
   const [major, minor] = editor.version.split('.').map(Number);
-  if (!(major > 1 || (major === 1 && minor >= 109))) {
-    throw new Error('Opening a skill in Chat requires VS Code 1.109 or later.');
-  }
+  if (!(major > 1 || (major === 1 && minor >= 109))) return false;
+  if (editor.workspace.getConfiguration().get(chatDisabledSetting, false)) return false;
+  const commands = await editor.commands.getCommands();
+  return commands.includes(openChat) && commands.includes(newChat);
+}
 
-  const data = await catalog.read();
-  const record = data.installations?.find(installation =>
-    samePath(installation.root, selected.root) && samePath(installation.destination, selected.destination) &&
-    installation.identity === selected.identity);
-  if (!record) throw new Error('The selected installation is no longer in the project. Refresh and try again.');
-
-  const state = await inspect(record);
-  if (state !== 'installed' && state !== 'modified') {
-    throw new Error(`Could not verify the installation at ${record.destination}. Refresh and try again.`);
-  }
-
-  const manifest = await readSkill(record.destination);
+export async function openSkillChat(catalog: Catalog, selected: Installation, editor: EditorChat): Promise<boolean> {
+  if (!await isChatAvailable(editor)) return false;
+  const { destination } = await getVerifiedInstallation(await catalog.read(), selected);
+  const manifest = await readSkill(destination);
   if (manifest.problem) throw new Error(manifest.problem);
-  if (path.basename(record.destination) !== manifest.name) {
+  if (path.basename(destination) !== manifest.name) {
     throw new Error('The installed skill folder must match the name in SKILL.md before it can be opened in Chat.');
   }
 
-  await editor.commands.executeCommand('workbench.action.chat.open');
-  await editor.commands.executeCommand('workbench.action.chat.newChat', {
-    agentMode: true,
-    inputValue: `/${manifest.name} `,
-    isPartialQuery: true,
-  });
+  try {
+    await editor.commands.executeCommand(openChat);
+    await editor.commands.executeCommand(newChat, {
+      agentMode: true,
+      inputValue: `/${manifest.name} `,
+      isPartialQuery: true,
+    });
+    return true;
+  } catch (error) {
+    // A command can disappear between the availability check and execution.
+    if (await isChatAvailable(editor)) throw error;
+    return false;
+  }
 }
