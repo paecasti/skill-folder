@@ -7,13 +7,14 @@ on:
   issue_comment:
     types: [created, edited, deleted]
 
-permissions:
-  pull-requests: write
-  issues: read
-  statuses: write
-
 jobs:
   codex-review:
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: read
+      statuses: write
+
     if: >-
       (github.event_name == 'pull_request_target' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
@@ -31,13 +32,14 @@ jobs:
     timeout-minutes: 20
 
     steps:
-      - name: Wait for Codex approval
+      - name: Verify Codex approval and request auto-merge
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number || github.event.issue.number }}
           EVENT_SHA: ${{ github.event.pull_request.head.sha }}
           EVENT_ACTION: ${{ github.event.action }}
+          TRUSTED_APPROVAL_PRODUCER: ${{ vars.CODEX_APPROVAL_EXCLUSIVE_PRODUCER }}
 
         run: |
           python3 - <<'PY'
@@ -57,6 +59,7 @@ jobs:
           summary_marker = "<!-- codex-pull-request-review-summary -->"
           state_marker = "codex-review-state:v1"
           context = "codex-approval"
+          actions_app_id = 15368
 
 
           def gh_json(*args):
@@ -149,6 +152,52 @@ jobs:
                       "-f", f"context={context}", "-f", f"state={state}", "-f", f"description={description}")
 
 
+          def requires_codex_approval(rule):
+              return rule["type"] == "required_status_checks" and any(
+                  check["context"] == context and check.get("integration_id") == actions_app_id
+                  for check in rule["parameters"]["required_status_checks"]
+              )
+
+
+          def require_approval_ruleset():
+              rules = paginated(f"{repo_api}/rules/branches/main?per_page=100")
+              if any(rule["type"] == "merge_queue" for rule in rules):
+                  raise RuntimeError("The Codex status producer does not cover merge queue commits")
+
+              for rule in filter(requires_codex_approval, rules):
+                  ruleset_id = rule["ruleset_id"]
+                  if type(ruleset_id) is not int or ruleset_id <= 0:
+                      raise ValueError("Invalid GitHub ruleset ID")
+                  ruleset = gh_json("api", f"{repo_api}/rulesets/{ruleset_id}?includes_parents=true")
+                  # GitHub can omit bypass_actors for this token. Require an explicit empty list.
+                  if (ruleset["id"] == ruleset_id and ruleset["target"] == "branch"
+                          and ruleset["enforcement"] == "active" and ruleset.get("bypass_actors") == []
+                          and any(map(requires_codex_approval, ruleset["rules"]))):
+                      return
+              raise RuntimeError(
+                  "Cannot verify an active main ruleset requiring GitHub Actions codex-approval with no bypass"
+              )
+
+
+          def request_auto_merge(sha):
+              # The app ID identifies GitHub Actions as a whole. The repository owner
+              # must verify which workflows can provide this context on eligible commits.
+              if os.environ.get("TRUSTED_APPROVAL_PRODUCER") != "true":
+                  print("::notice::Auto-merge skipped. Verify the exclusive codex-approval producer first.")
+                  return
+
+              require_approval_ruleset()
+              assert_current(pull_request(), sha)
+              if not approved(sha):
+                  set_status(sha, "pending", "Codex review changed. Waiting for fresh verification")
+                  raise RuntimeError("Codex approval changed after status publication")
+              assert_current(pull_request(), sha)
+              # GitHub's required status protects the eventual HEAD. The CLI SHA
+              # match protects the merge request made here.
+              subprocess.run(["gh", "pr", "merge", *pr_args, "--auto", "--squash",
+                              "--match-head-commit", sha], check=True, timeout=60)
+
+
           def run():
               pr = pull_request()
               if not in_scope(pr):
@@ -170,14 +219,18 @@ jobs:
                       assert_current(pull_request(), sha)
                       if approved(sha):
                           assert_current(pull_request(), sha)
-                          set_status(sha, "success", "Codex found no issues on this commit")
-                          return
+                          break
                       if attempt < 29:
                           time.sleep(30)
-                  raise RuntimeError("No verified Codex approval for this commit")
+                  else:
+                      raise RuntimeError("No verified Codex approval for this commit")
               except Exception:
                   set_status(sha, "failure", "Codex approval could not be verified for this commit")
                   raise
+
+              set_status(sha, "success", "Codex found no issues on this commit")
+              print(f"Published Codex approval for {sha}", flush=True)
+              request_auto_merge(sha)
 
 
           run()

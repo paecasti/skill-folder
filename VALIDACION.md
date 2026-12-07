@@ -52,3 +52,17 @@ The same test accepts a temporary folder or a `.code-workspace` file as an addit
 **Codex CLI 0.174.0.** The discovery test runs `codex debug prompt-input` in four fresh processes and looks for a unique name in the model inputs. The expected sequence is **absent at first → absent after saving → present after installation → absent after removal**. The client returned an access error at startup in this environment. After building, run `node test/codex-visibility.js` and check `.vscode-test/discovery-result.json`.
 
 Keyboard navigation, switching between two real windows, and the agent's observable catalog remain to be verified before v1 validation is complete.
+
+## Codex approval and squash auto-merge
+
+Run `python -B test/test_codex_auto_merge.py -v` from the repository root. The 17 tests execute the workflow's inline script with mocked `gh` commands. They cover publication before the request with the exact SHA, a request that waits on GitHub, stale cancellation, invalid or changed reviews and PRs, ruleset verification, and publication and merge errors.
+
+Read-only inspection for [#27](https://github.com/paecasti/skill-folder/issues/27) confirmed that the repository allows auto-merge and squash merges. The public branch API reported `main` as unprotected and returned no active rules. Ruleset visibility and merge behavior with the real workflow token remain unverified. Validation used mocks for all merge requests.
+
+Before rollout, the repository owner must verify these prerequisites.
+
+- GitHub allows auto-merge and squash merges in the repository. The workflow requires a destination without a merge queue because the producer reports the PR HEAD. GitHub may require checks on a test merge commit. In that case an absent trusted result blocks the merge. [Required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)
+- An active ruleset on `main` requires the per-commit `codex-approval` context from GitHub Actions (app ID `15368`) and has an empty bypass list. The built-in `GITHUB_TOKEN` must be able to read that list explicitly. GitHub can omit it for callers without write access to the ruleset. An omitted list, unavailable API, or unconfirmed rule blocks the request and preserves the published review status. [Ruleset API](https://docs.github.com/en/rest/repos/rules#get-a-repository-ruleset)
+- Set the repository Actions variable `CODEX_APPROVAL_EXCLUSIVE_PRODUCER=true` only after verifying that the trusted base workflow is the exclusive source of satisfying `codex-approval` results on eligible commits. The app ID identifies GitHub Actions, and rulesets do not distinguish individual workflows with the same check name. Account for workflows, actors, and tokens that can report against those commits. The variable records that verification, and the workflow checks the ruleset separately on each request. [Ruleset check names](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#troubleshooting-required-status-checks)
+
+The CLI SHA match guards the request. GitHub's required check protects the effective commit while the request is pending. Keep the ruleset and producer controls in effect for that entire period. Cancel pending auto-merge before weakening those controls or retargeting a PR outside the protected branch. GitHub owns the decision to merge and applies the repository's branch deletion setting.
