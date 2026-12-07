@@ -2,7 +2,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Catalog, CatalogData, getSkill, Installation, Skill } from './catalog';
 import {
-  CheckCancelled, checkedDirectory, cleanStaging, entry, fingerprint, identityOf, overlaps, portableSegment,
+  CheckCancelled, checkedDirectory, cleanStaging, contains, entry, fingerprint, identityOf, overlaps, portableSegment,
   publishDirectory, samePath,
 } from './filesystem';
 import { readSkill, skillTitle, validInstallationName } from './manifest';
@@ -252,6 +252,9 @@ export async function install(
     await checkedDirectory(root, parent);
     const source = await fs.realpath(skill.origin.directory);
     if (!samePath(source, skill.origin.directory)) throw new Error('The resolved source path changed. Relink the folder.');
+    if (contains(source, await fs.realpath(catalog.directory))) {
+      throw new Error('The source contains the private library catalog. Choose a separate skill folder.');
+    }
     if (overlaps(source, destination)) throw new Error('The source and destination overlap.');
     if (await entry(destination)) throw new Error(`Destination occupied. ${destination}`);
     const previous = data.installations?.find(record => samePath(record.destination, destination));

@@ -21,6 +21,7 @@ export interface Skill {
   title?: string;
   manifestTitle?: string;
   description?: string;
+  privateNote?: string;
   installationName?: string;
   categories: string[];
 }

@@ -144,6 +144,11 @@
         "category": "PluginSkills"
       },
       {
+        "command": "pluginSkills.editPrivateNote",
+        "title": "Edit Private Note",
+        "category": "PluginSkills"
+      },
+      {
         "command": "pluginSkills.relink",
         "title": "Relink Folder",
         "category": "PluginSkills",
@@ -305,6 +310,11 @@
           "group": "1_edit@2"
         },
         {
+          "command": "pluginSkills.editPrivateNote",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
+          "group": "1_edit@4"
+        },
+        {
           "command": "pluginSkills.addMembership",
           "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
           "group": "2_classify@1"
@@ -393,6 +403,10 @@
         },
         {
           "command": "pluginSkills.details",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.editPrivateNote",
           "when": "false"
         },
         {

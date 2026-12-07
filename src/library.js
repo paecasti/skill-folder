@@ -51,7 +51,8 @@ class LibraryView {
     const { data, rows } = await (this.snapshot ??= this.load());
     const id = parent?.id ?? null;
     const query = normalized(this.query);
-    const matches = rows.filter(row => normalized(`${row.title}\n${row.manifest.description}`).includes(query));
+    const matches = rows.filter(({ title, manifest, skill }) =>
+      normalized([title, manifest.description, skill.privateNote].join('\n')).includes(query));
     if (!parent && query && !matches.length) return [{ kind: 'message' }];
     const folders = data.categories.filter(category => category.parent === id).filter(category => {
       if (!query) return true;
@@ -80,7 +81,8 @@ class LibraryView {
     const source = manifest.unavailable ? (skill.origin.kind === 'linked' ? 'unavailable' : 'missing') : manifest.problem ? 'draft' : 'ready';
     item.contextValue = `pluginSkillsFavorite_${source}_${installation.state}`;
     item.description = [stateLabel[installation.state], manifest.unavailable ? 'Source unavailable' : source === 'draft' ? 'Draft' : ''].filter(Boolean).join(' · ');
-    item.tooltip = [title, manifest.description, originDetails(skill.origin), manifest.name || skill.installationName, manifest.problem, installation.destination, installation.problem]
+    item.tooltip = [title, manifest.description, originDetails(skill.origin), manifest.name || skill.installationName,
+      manifest.problem, installation.destination, installation.problem, skill.privateNote && `Private note: ${skill.privateNote}`]
       .filter(Boolean).join('\n');
     item.iconPath = new vscode.ThemeIcon('book');
     item.command = { command: 'pluginSkills.details', title: 'View Details', arguments: [node] };
@@ -131,7 +133,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
   }
 
   command('search', async () => {
-    const value = await vscode.window.showInputBox({ prompt: 'Search by title or description', value: library.query });
+    const value = await vscode.window.showInputBox({ prompt: 'Search by title, description, or private note', value: library.query });
     if (value === undefined) return;
     library.query = value.trim();
     view.description = library.query || undefined;
@@ -299,14 +301,12 @@ function registerLibrary(context, catalog, library, view, refresh) {
     const choices = [];
     if (!node.manifest.unavailable) choices.push({ label: 'Edit', id: 'edit' }, { label: 'Show Skill Folder', id: 'reveal' });
     else if (node.skill.origin.kind === 'linked') choices.push({ label: 'Relink Folder', id: 'relink' });
+    choices.push({ label: 'Edit Private Note', id: 'editPrivateNote' });
     if (!node.manifest.problem && node.installation.state === 'available') choices.push({ label: 'Install', id: 'install' });
     if (['installed', 'modified', 'updated'].includes(node.installation.state)) choices.push({ label: 'Remove from Project', id: 'withdraw' });
     const detail = [node.manifest.description, originDetails(node.skill.origin), node.manifest.name || node.skill.installationName,
-      stateLabel[node.installation.state], node.installation.destination, node.manifest.problem].filter(Boolean).join(' · ');
-    if (!choices.length) {
-      await vscode.window.showInformationMessage(detail, { modal: true });
-      return;
-    }
+      stateLabel[node.installation.state], node.installation.destination, node.manifest.problem,
+      node.skill.privateNote && `Private note: ${node.skill.privateNote}`].filter(Boolean).join(' · ');
     const choice = await vscode.window.showQuickPick(choices.map(item => ({ ...item, detail })), { title: node.title });
     if (choice) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
   });
@@ -327,6 +327,23 @@ function registerLibrary(context, catalog, library, view, refresh) {
     const title = (await vscode.window.showInputBox({ prompt: 'Title in the library', value: node.title }))?.trim();
     if (!title) return;
     await catalog.update(data => { getSkill(data, node.skill.id).title = title; });
+    refresh();
+  });
+  command('editPrivateNote', async node => {
+    const { id } = node.skill;
+    const skill = getSkill(await catalog.read(), id);
+    const value = await vscode.window.showInputBox({
+      title: 'Edit Private Note',
+      prompt: 'Stored only in My Library. Clear the field to remove the note.',
+      value: skill.privateNote ?? '',
+    });
+    if (value === undefined) return;
+    const note = value.trim();
+    await catalog.update(data => {
+      const current = getSkill(data, id);
+      if (note) current.privateNote = note;
+      else delete current.privateNote;
+    });
     refresh();
   });
   for (const [id, moving] of [['addMembership', false], ['moveMembership', true]]) {

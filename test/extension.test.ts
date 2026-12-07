@@ -2,9 +2,41 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { test } from 'node:test';
+import { test, TestContext } from 'node:test';
 import { Catalog } from '../src/catalog';
 import { entry, fingerprint, identityOf } from '../src/filesystem';
+
+type TreeProvider = {
+  getChildren(parent?: unknown): Promise<any[]>;
+  getTreeItem(node: unknown): { command: { command: string; arguments: unknown[] }; tooltip: string };
+  onDidChangeTreeData(listener: () => void): void;
+};
+
+async function activateForTest(t: TestContext, vscode: object, catalog: Catalog) {
+  const watcher = t.mock.method(require('node:fs'), 'watch', () => ({ on() {}, close() {} }));
+  const loader = require('node:module');
+  const originalLoad = loader._load;
+  const mockLoad = t.mock.method(loader, '_load', function (this: unknown, id: string, ...args: unknown[]) {
+    return id === 'vscode' ? vscode : originalLoad.call(this, id, ...args);
+  });
+  // The VS Code modules capture the API object when loaded. Restore the cache for other tests.
+  const modules = ['extension', 'library', 'project'].map(name => require.resolve(`../src/${name}`));
+  const cached = modules.map(id => require.cache[id]);
+  try {
+    for (const id of modules) delete require.cache[id];
+    await require('../src/extension').activate({
+      subscriptions: [], workspaceState: new Map(), globalStorageUri: { fsPath: catalog.directory },
+    });
+  } finally {
+    for (const [index, id] of modules.entries()) {
+      const previous = cached[index];
+      if (previous) require.cache[id] = previous;
+      else delete require.cache[id];
+    }
+    mockLoad.mock.restore();
+    watcher.mock.restore();
+  }
+}
 
 test('the save listener skips tree scans for unrelated files and updates both views for skill edits', async t => {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-save-')));
@@ -32,7 +64,6 @@ test('the save listener skips tree scans for unrelated files and updates both vi
     }];
   });
 
-  type TreeProvider = { getChildren(parent?: unknown): Promise<any[]>; onDidChangeTreeData(listener: () => void): void };
   const commands = new Map<string, () => Promise<void>>();
   const views = new Map<string, TreeProvider>();
   const disposable = { dispose() {} };
@@ -71,27 +102,7 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   const manifests = require('../src/manifest');
   const manifestReads = t.mock.method(manifests, 'readSkill');
   const fingerprints = t.mock.method(require('../src/filesystem'), 'fingerprint');
-  const watcher = t.mock.method(require('node:fs'), 'watch', () => ({ on() {}, close() {} }));
-  const loader = require('node:module');
-  const originalLoad = loader._load;
-  const mockLoad = t.mock.method(loader, '_load', function (this: unknown, id: string, ...args: unknown[]) {
-    return id === 'vscode' ? vscode : originalLoad.call(this, id, ...args);
-  });
-  // The VS Code modules capture the API object when loaded. Restore the cache for other tests.
-  const modules = ['extension', 'library', 'project'].map(name => require.resolve(`../src/${name}`));
-  const cached = modules.map(id => require.cache[id]);
-  try {
-    for (const id of modules) delete require.cache[id];
-    await require('../src/extension').activate({ subscriptions: [], workspaceState: new Map(), globalStorageUri: uri(catalog.directory) });
-  } finally {
-    for (const [index, id] of modules.entries()) {
-      const previous = cached[index];
-      if (previous) require.cache[id] = previous;
-      else delete require.cache[id];
-    }
-    mockLoad.mock.restore();
-    watcher.mock.restore();
-  }
+  await activateForTest(t, vscode, catalog);
 
   const library = views.get('pluginSkills.library')!;
   const project = views.get('pluginSkills.project')!;
@@ -185,4 +196,142 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   const [changedCopy] = (await projectRenders.at(-1)!).filter(row => row.record.destination === alternate);
   assert.equal(changedCopy.state, 'modified');
   await libraryRenders.at(-1);
+});
+
+test('My Library edits and searches one private note across categories without changing skill files', async t => {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-private-note-')));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const source = path.join(base, 'review');
+  const project = path.join(base, 'project');
+  const destination = path.join(project, '.agents', 'skills', 'review');
+  await fs.mkdir(source);
+  await fs.mkdir(project);
+  const manifest = '---\nname: review\ndescription: Read the checklist\n---\nReview the form.\n';
+  await fs.writeFile(path.join(source, 'SKILL.md'), manifest);
+  await fs.writeFile(path.join(source, 'example.txt'), 'Example supporting file.');
+  const original = await fingerprint(source);
+  const catalog = new Catalog(path.join(base, 'catalog'));
+  await catalog.update(data => {
+    data.categories = ['first', 'second', 'unrelated'].map(id => ({ id, name: id, parent: null }));
+    data.skills.push({ id: 'review', origin: { kind: 'linked', directory: source }, categories: ['first', 'second'] });
+    data.skills.push({ id: 'other', origin: { kind: 'linked', directory: path.join(base, 'unavailable') }, categories: ['unrelated'] });
+  });
+
+  type Run = (...args: unknown[]) => Promise<void>;
+  const commands = new Map<string, Run>();
+  const executeCommand = async (id: string, ...args: unknown[]) => {
+    if (id !== 'setContext') await commands.get(id)!(...args);
+  };
+  const inputs: { value: string; answer?: string }[] = [];
+  const picks: { label: string; note?: string }[] = [];
+  const disposable = { dispose() {} };
+  const views: { library?: TreeProvider } = {};
+  await activateForTest(t, {
+    version: '1.95.0',
+    EventEmitter: class { event() {} fire() {} },
+    TreeItem: class { constructor(readonly label: string) {} },
+    ThemeIcon: class {},
+    ProgressLocation: { Notification: 1 },
+    commands: {
+      executeCommand, getCommands: async () => [],
+      registerCommand(id: string, run: Run) { commands.set(id, run); return disposable; },
+    },
+    extensions: { onDidChange: () => disposable },
+    workspace: {
+      workspaceFolders: [{ name: 'project', uri: { fsPath: project, scheme: 'file', toString: () => project } }],
+      getConfiguration: () => ({ get: (_key: string, fallback: string) => fallback }),
+      onDidChangeConfiguration: () => disposable,
+      onDidChangeWorkspaceFolders: () => disposable,
+      onDidSaveTextDocument: () => disposable,
+      registerFileSystemProvider: () => disposable,
+    },
+    window: {
+      createTreeView(id: string, { treeDataProvider }: { treeDataProvider: TreeProvider }) {
+        if (id === 'pluginSkills.library') views.library = treeDataProvider;
+        return { dispose() {} };
+      },
+      onDidChangeWindowState: () => disposable,
+      async showInputBox({ value }: { value: string }) {
+        const input = inputs.shift();
+        assert.ok(input, 'unexpected input box');
+        assert.equal(value, input.value);
+        return input.answer;
+      },
+      async showQuickPick(items: { label: string; detail: string }[]) {
+        const pick = picks.shift();
+        assert.ok(pick, 'unexpected quick pick');
+        const selected = items.find(item => item.label === pick.label);
+        assert.ok(selected, `missing action: ${pick.label}`);
+        if (pick.note) assert.ok(selected.detail.includes(`Private note: ${pick.note}`));
+        return selected;
+      },
+      showInformationMessage: async () => 'Install',
+      withProgress: async (_options: unknown, run: (progress: unknown, token: object) => Promise<void>) =>
+        run(undefined, { isCancellationRequested: false }),
+      showErrorMessage: assert.fail,
+    },
+  }, catalog);
+
+  const { library } = views;
+  assert.ok(library);
+  async function row(id: string) {
+    const folder = (await library!.getChildren()).find((node: { id: string }) => node.id === id);
+    assert.ok(folder, `missing folder: ${id}`);
+    const [skill] = await library!.getChildren(folder);
+    return skill;
+  }
+  async function openDetails(id: string, label: string, note?: string) {
+    const { command, arguments: args } = library!.getTreeItem(await row(id)).command;
+    picks.push({ label, note });
+    await executeCommand(command, ...args);
+  }
+  const note = 'Réserve for fieldwork';
+  const query = 'reserve for fieldwork';
+  const edit = 'pluginSkills.editPrivateNote';
+  inputs.push({ value: '', answer: `  ${note}  ` });
+  await openDetails('first', 'Edit Private Note');
+  assert.equal((await new Catalog(catalog.directory).read()).skills[0].privateNote, note);
+  assert.equal(await fingerprint(source), original);
+  assert.deepEqual(await fs.readdir(project), []);
+
+  inputs.push({ value: '', answer: query });
+  await executeCommand('pluginSkills.search');
+  assert.deepEqual((await library.getChildren()).map((node: { id: string }) => node.id), ['first', 'second']);
+  for (const category of ['first', 'second']) {
+    const match = await row(category);
+    assert.equal(match.skill.id, 'review');
+    assert.ok(library.getTreeItem(match).tooltip.includes(`Private note: ${note}`));
+  }
+
+  const saved = await fs.readFile(catalog.file);
+  inputs.push({ value: note });
+  await openDetails('second', 'Edit Private Note', note);
+  assert.deepEqual(await fs.readFile(catalog.file), saved);
+
+  await openDetails('second', 'Install', note);
+  assert.equal(await fingerprint(destination), original);
+  const editedCopy = manifest + '\nA local installation edit.\n';
+  await fs.writeFile(path.join(destination, 'SKILL.md'), editedCopy);
+  const installed = await fingerprint(destination);
+
+  inputs.push({ value: note, answer: 'Use for a later audit' });
+  await executeCommand(edit, await row('second'));
+  assert.deepEqual(await library.getChildren(), [{ kind: 'message' }]);
+  inputs.push({ value: query, answer: 'later audit' });
+  await executeCommand('pluginSkills.search');
+  assert.equal((await row('first')).skill.privateNote, 'Use for a later audit');
+  inputs.push({ value: 'Use for a later audit', answer: '   ' });
+  await openDetails('first', 'Edit Private Note', 'Use for a later audit');
+  assert.equal(Object.hasOwn((await catalog.read()).skills[0], 'privateNote'), false);
+  assert.deepEqual(await library.getChildren(), [{ kind: 'message' }]);
+
+  inputs.push({ value: 'later audit', answer: 'checklist' });
+  await executeCommand('pluginSkills.search');
+  assert.equal((await row('first')).skill.id, 'review');
+  await executeCommand('pluginSkills.clearSearch');
+  assert.equal((await row('unrelated')).skill.id, 'other');
+  assert.equal(await fingerprint(source), original);
+  assert.equal(await fingerprint(destination), installed);
+  assert.deepEqual(inputs, []);
+  assert.deepEqual(picks, []);
 });

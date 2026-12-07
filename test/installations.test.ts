@@ -245,6 +245,17 @@ test('destination publishing preserves occupied directories and blocks unsafe pa
   await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /occupied/);
 });
 
+test('installing a linked folder that contains the private library catalog is blocked', async t => {
+  const { root, source, skill, destination } = await fixture(t);
+  const catalog = new Catalog(path.join(source, 'private'));
+  await catalog.update(data => { data.skills.push({ ...skill, privateNote: 'Private example' }); });
+  const saved = await fs.readFile(catalog.file);
+
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /contains the private library catalog/);
+  assert.deepEqual(await fs.readdir(root), []);
+  assert.deepEqual(await fs.readFile(catalog.file), saved);
+});
+
 test('a linked destination ancestor and linked origin resources cannot escape the allowed trees', async t => {
   const { root, source, base, catalog, skill, destination } = await fixture(t);
   const outside = path.join(base, 'outside');
