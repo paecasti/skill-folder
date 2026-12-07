@@ -209,7 +209,7 @@ test('install confirms the selected workspace root and its remembered target bef
   assert.deepEqual(confirmations, []);
 });
 
-test('installed rows use Chat only when available and otherwise open the selected copy', async t => {
+test('installed rows keep the Chat fallback and expose verified file actions for the selected copy', async t => {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-chat-')));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const root = path.join(base, 'project');
@@ -218,6 +218,8 @@ test('installed rows use Chat only when available and otherwise open the selecte
   const manifest = '---\nname: review\ndescription: Review a form\n---\nRead the form.\n';
   const localEdit = 'Incomplete local edit to inspect.\n';
   const skillFile = path.join(otherDestination, 'SKILL.md');
+  const originalFile = path.join(destination, 'SKILL.md');
+  const source = path.join(base, 'source');
   async function recordAt(directory: string, contents: string): Promise<Installation> {
     await fs.mkdir(directory, { recursive: true });
     await fs.writeFile(path.join(directory, 'SKILL.md'), contents);
@@ -229,15 +231,22 @@ test('installed rows use Chat only when available and otherwise open the selecte
   const installed = await recordAt(destination, manifest);
   const edited = await recordAt(otherDestination, manifest);
   await fs.writeFile(skillFile, localEdit);
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'SKILL.md'), manifest);
   const catalog = new Catalog(path.join(base, 'catalog'));
-  await catalog.update(data => { data.installations = [installed, edited]; });
+  await catalog.update(data => {
+    data.installations = [installed, edited];
+    data.skills.push({ id: 'review', origin: { kind: 'linked', directory: source }, categories: [] });
+  });
 
   const openChat = 'workbench.action.chat.open';
   const newChat = 'workbench.action.chat.newChat';
   const chatAction = 'pluginSkills.openInChat';
   const fileAction = 'pluginSkills.openInstalledSkill';
+  const revealAction = 'pluginSkills.revealInstalledSkill';
   const chatCalls: unknown[][] = [];
   const shown: string[] = [];
+  const revealed: unknown[] = [];
   let disabled = false;
   let chatAvailable = false;
   let availableCommands = [openChat, newChat];
@@ -261,6 +270,8 @@ test('installed rows use Chat only when available and otherwise open the selecte
         if (id === 'setContext') {
           assert.equal(args[0], 'pluginSkills.chatAvailable');
           chatAvailable = args[1] === true;
+        } else if (id === 'revealFileInOS') {
+          revealed.push(...args);
         } else {
           chatCalls.push([id, ...args]);
         }
@@ -286,14 +297,31 @@ test('installed rows use Chat only when available and otherwise open the selecte
   const controls = registerProject({ subscriptions: [] }, catalog, project, {}, (id: string, run: OpenRow) => {
     commands.set(`pluginSkills.${id}`, run);
   }, () => {}, () => {});
-  const rows = await project.getChildren();
-  const first = rows.find((row: { record: Installation }) => row.record.destination === destination);
-  const second = rows.find((row: { record: Installation }) => row.record.destination === otherDestination);
+  async function findRow(directory: string) {
+    const rows = await project.getChildren();
+    const row = rows.find((candidate: { record: Installation }) => candidate.record.destination === directory);
+    assert.ok(row);
+    return row;
+  }
+  const first = await findRow(destination);
+  const second = await findRow(otherDestination);
   const action = (row: typeof first) => project.getTreeItem(row).command;
   const runRow = (row: typeof first) => {
     const { command, arguments: [selection] } = action(row);
     return commands.get(command)!(selection);
   };
+  const menus = require('../../package.json').contributes.menus['view/item/context'] as { command: string; when: string }[];
+  async function runFileActions(row: typeof first) {
+    const item = project.getTreeItem(row);
+    for (const id of [fileAction, revealAction]) {
+      const menu = menus.find(menu => menu.command === id);
+      assert.ok(menu, `${id} must have a context menu entry`);
+      const context = menu.when.match(/^view == pluginSkills\.project && viewItem =~ \/(.+)\/$/);
+      assert.ok(context, `${id} must be available in the project context menu independently of Chat`);
+      assert.match(item.contextValue, new RegExp(context[1]));
+      await commands.get(menu.command)!(row);
+    }
+  }
 
   await controls.updateChatAvailability();
   assert.equal(chatAvailable, false);
@@ -319,6 +347,10 @@ test('installed rows use Chat only when available and otherwise open the selecte
     [openChat],
     [newChat, { agentMode: true, inputValue: '/review ', isPartialQuery: true }],
   ]);
+  await runFileActions(first);
+  await runFileActions(second);
+  assert.deepEqual(shown.splice(1), [originalFile, skillFile]);
+  assert.deepEqual(revealed.splice(0), [originalFile, skillFile]);
 
   // A row that was already rendered can still be activated after a command disappears.
   const previousAction = action(second);
@@ -336,15 +368,37 @@ test('installed rows use Chat only when available and otherwise open the selecte
   await controls.updateChatAvailability();
   assert.equal(action(second).command, fileAction);
   assert.equal(chatAvailable, false);
+  await catalog.update(data => { data.skills = []; });
+  await runFileActions(await findRow(otherDestination));
+  assert.deepEqual(shown.splice(2), [skillFile]);
+  assert.deepEqual(revealed.splice(0), [skillFile]);
   assert.equal(await fs.readFile(skillFile, 'utf8'), localEdit);
-  assert.equal(await fs.readFile(path.join(destination, 'SKILL.md'), 'utf8'), manifest);
+  assert.equal(await fs.readFile(originalFile, 'utf8'), manifest);
+  assert.equal(await fs.readFile(path.join(source, 'SKILL.md'), 'utf8'), manifest);
+
+  await catalog.update(data => { data.installations = [edited]; });
+  for (const id of [fileAction, revealAction]) {
+    await assert.rejects(commands.get(id)!(first), /no longer in the project/);
+  }
+  const savedFile = path.join(otherDestination, 'backup.md');
+  await fs.rename(skillFile, savedFile);
+  await fs.mkdir(skillFile);
+  for (const id of [fileAction, revealAction]) {
+    await assert.rejects(commands.get(id)!(second), /SKILL.md must be a regular file/);
+  }
+  await fs.rmdir(skillFile);
+  await fs.rename(savedFile, skillFile);
 
   const parent = path.dirname(otherDestination);
   const outside = path.join(base, 'outside');
   await fs.rename(parent, outside);
   await fs.symlink(outside, parent, process.platform === 'win32' ? 'junction' : 'dir');
   await assert.rejects(runRow(second), /path contains a link/);
-  await assert.rejects(commands.get(fileAction)!({ record: { ...edited, root: outside } }), /current project/);
+  for (const id of [fileAction, revealAction]) {
+    await assert.rejects(commands.get(id)!(second), /path contains a link/);
+    await assert.rejects(commands.get(id)!({ record: { ...edited, root: outside } }), /current project/);
+  }
   assert.deepEqual(shown, [skillFile, skillFile]);
+  assert.deepEqual(revealed, []);
   assert.equal(await fs.readFile(path.join(outside, 'review', 'SKILL.md'), 'utf8'), localEdit);
 });
