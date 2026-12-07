@@ -47,6 +47,7 @@ jobs:
           import os
           import re
           import subprocess
+          import tempfile
           import time
 
           repo = os.environ["REPO"]
@@ -126,7 +127,7 @@ jobs:
 
           def pull_request():
               return gh_json("pr", "view", *pr_args, "--json",
-                             "autoMergeRequest,baseRefName,headRefOid,isCrossRepository,isDraft,state")
+                             "autoMergeRequest,baseRefName,headRefName,headRefOid,isCrossRepository,isDraft,state")
 
 
           def in_scope(pr):
@@ -212,6 +213,95 @@ jobs:
               )
 
 
+          def cleanup_state(branch):
+              owner, name = repo.split("/", 1)
+              query = """
+              query($owner: String!, $name: String!, $number: Int!, $branch: String!, $ref: String!) {
+                repository(owner: $owner, name: $name) {
+                  nameWithOwner
+                  deleteBranchOnMerge
+                  defaultBranchRef { name }
+                  pullRequest(number: $number) {
+                    merged
+                    baseRefName
+                    headRefName
+                    headRefOid
+                    isCrossRepository
+                  }
+                  source: ref(qualifiedName: $ref) {
+                    name
+                    prefix
+                    target { oid }
+                    refUpdateRule { allowsDeletions }
+                    rules(first: 1) { totalCount }
+                    asHead: associatedPullRequests(first: 1, states: [OPEN]) { totalCount }
+                  }
+                  asBase: pullRequests(first: 1, baseRefName: $branch, states: [OPEN]) { totalCount }
+                }
+              }
+              """
+              response = gh_json("api", "graphql", "-f", f"query={query}", "-f", f"owner={owner}",
+                                 "-f", f"name={name}", "-F", f"number={number}",
+                                 "-f", f"branch={branch}", "-f", f"ref=refs/heads/{branch}")
+              if response.get("errors"):
+                  raise RuntimeError("GitHub GraphQL could not verify branch cleanup eligibility")
+              repository = response["data"]["repository"]
+              if repository["nameWithOwner"] != repo:
+                  raise RuntimeError("GitHub returned a different repository for branch cleanup")
+              return repository
+
+
+          def empty_connection(connection):
+              count = connection["totalCount"]
+              return type(count) is int and count == 0
+
+
+          def delete_merged_branch(branch, sha):
+              repository = cleanup_state(branch)
+              pr = repository["pullRequest"]
+              if pr["merged"] is not True:
+                  print("Branch cleanup skipped while the pull request merge is unconfirmed")
+                  return
+              if (pr["isCrossRepository"] is not False or pr["baseRefName"] != "main"
+                      or pr["headRefName"] != branch or pr["headRefOid"] != sha):
+                  print("::notice::Branch cleanup skipped because the merged pull request changed")
+                  return
+              if (repository["deleteBranchOnMerge"] is not True
+                      or branch in ("main", repository["defaultBranchRef"]["name"])):
+                  print("Branch cleanup skipped because of the repository branch settings")
+                  return
+
+              source = repository["source"]
+              if source is None:
+                  print("Source branch already deleted")
+                  return
+              if (source["prefix"] != "refs/heads/" or source["name"] != branch
+                      or (source["target"] or {}).get("oid") != sha):
+                  print("::notice::Branch cleanup skipped because the source ref changed")
+                  return
+              if (source["refUpdateRule"] is not None or not empty_connection(source["rules"])
+                      or not empty_connection(source["asHead"]) or not empty_connection(repository["asBase"])):
+                  print("::notice::Branch cleanup skipped because the source is protected or used by an open PR")
+                  return
+
+              ref = f"refs/heads/{branch}"
+              with tempfile.TemporaryDirectory() as git_dir:
+                  subprocess.run(["git", "init", "--bare", "--quiet", git_dir], check=True, timeout=60)
+                  try:
+                      subprocess.run(
+                          ["git", "-C", git_dir, "-c", "credential.helper=",
+                           "-c", "credential.https://github.com.helper=!gh auth git-credential",
+                           "push", f"--force-with-lease={ref}:{sha}", f"https://github.com/{repo}.git", f":{ref}"],
+                          env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}, check=True, timeout=60,
+                      )
+                  except subprocess.CalledProcessError:
+                      if cleanup_state(branch)["source"] is not None:
+                          raise
+                      print("Source branch already deleted")
+                      return
+              print(f"Deleted merged source branch {branch}")
+
+
           def request_auto_merge(sha):
               # The app ID identifies GitHub Actions as a whole. The repository owner
               # must verify which workflows can provide this context on eligible commits.
@@ -224,11 +314,13 @@ jobs:
               if not approved(sha):
                   set_status(sha, "pending", "Codex review changed. Waiting for fresh verification")
                   raise RuntimeError("Codex approval changed after status publication")
-              assert_current(pull_request(), sha)
+              pr = pull_request()
+              assert_current(pr, sha)
               # GitHub's required status protects the eventual HEAD. The CLI SHA
               # match protects the merge request made here.
               subprocess.run(["gh", "pr", "merge", *pr_args, "--auto", "--squash",
                               "--match-head-commit", sha], check=True, timeout=60)
+              delete_merged_branch(pr["headRefName"], sha)
 
 
           def run():
