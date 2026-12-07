@@ -74,6 +74,141 @@ test('My Library stays usable when the selected workspace root is unavailable', 
   assert.equal(replaced.installation.state, 'projectUnavailable');
 });
 
+test('install confirms the selected workspace root and its remembered target before publishing', async t => {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-install-root-')));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const folder = (name: string) => {
+    const fsPath = path.join(base, name);
+    return { name, uri: { scheme: 'file', fsPath, toString: () => fsPath } };
+  };
+  const a = folder('A');
+  const b = folder('B');
+  await Promise.all([fs.mkdir(a.uri.fsPath), fs.mkdir(b.uri.fsPath)]);
+  const catalog = new Catalog(path.join(base, 'catalog'));
+  const skills = ['review', 'audit', 'check'];
+  const contents = (name: string) => `---\nname: ${name}\ndescription: Check a form\n---\nRead the form.\n`;
+  await catalog.update(async data => {
+    for (const name of skills) {
+      const directory = path.join(base, name);
+      await fs.mkdir(directory);
+      await fs.writeFile(path.join(directory, 'SKILL.md'), contents(name));
+      data.skills.push({ id: name, origin: { kind: 'linked', directory }, categories: [] });
+    }
+  });
+
+  const rootPicks: { names: string[]; choice?: string }[] = [];
+  const confirmations: { root: string; destination: string; action?: string; beforeReturn?: () => void }[] = [];
+  const workspace = {
+    workspaceFolders: [a, b],
+    getConfiguration: () => ({ get: (_key: string, fallback: string) => fallback }),
+    onDidChangeConfiguration: () => ({ dispose() {} }),
+    registerFileSystemProvider: () => ({ dispose() {} }),
+  };
+  const vscode = {
+    EventEmitter: class { event() {} fire() {} },
+    ProgressLocation: { Notification: 1 },
+    CancellationError: class extends Error {},
+    workspace,
+    window: {
+      async showQuickPick(items: { label: string }[]) {
+        const pick = rootPicks.shift();
+        assert.ok(pick, 'unexpected root picker');
+        assert.deepEqual(items.map(item => item.label), pick.names);
+        return items.find(item => item.label === pick.choice);
+      },
+      async showInformationMessage(_message: string, options: { modal: boolean; detail: string }, ...actions: string[]) {
+        const confirmation = confirmations.shift();
+        assert.ok(confirmation, 'unexpected installation confirmation');
+        assert.equal(options.modal, true);
+        assert.equal(options.detail.split('\n')[0], `Project root: ${confirmation.root}`);
+        assert.ok(options.detail.split('\n')[1].endsWith(`: ${confirmation.destination}`));
+        assert.deepEqual(actions, ['Install', 'Change Project…']);
+        confirmation.beforeReturn?.();
+        return confirmation.action;
+      },
+      withProgress: async (_options: unknown, run: (progress: unknown, token: { isCancellationRequested: boolean }) => Promise<void>) =>
+        run(undefined, { isCancellationRequested: false }),
+    },
+  };
+  const loader = require('node:module');
+  const originalLoad = loader._load;
+  const mockLoad = t.mock.method(loader, '_load', function (this: unknown, id: string, ...args: unknown[]) {
+    return id === 'vscode' ? vscode : originalLoad.call(this, id, ...args);
+  });
+  const modulePath = require.resolve('../src/project');
+  const originalModule = require.cache[modulePath];
+  delete require.cache[modulePath];
+  const { ProjectView, registerProject } = require(modulePath);
+  if (originalModule) require.cache[modulePath] = originalModule;
+  else delete require.cache[modulePath];
+  mockLoad.mock.restore();
+
+  const project = new ProjectView(catalog, new Map([
+    [`installationTarget:${a.uri}`, 'claude'],
+    [`installationTarget:${b.uri}`, 'copilot'],
+  ]));
+  type Run = (node?: { skill: { id: string }; title: string }) => Promise<void>;
+  const commands = new Map<string, Run>();
+  registerProject({ subscriptions: [] }, catalog, project, {}, (id: string, run: Run) => {
+    commands.set(id, run);
+  }, () => {}, () => {});
+  const install = (name: string) => commands.get('install')!({ skill: { id: name }, title: name });
+  const claude = (name: string) => destinationFor(a.uri.fsPath, '.claude/skills', name);
+  const copilot = (name: string) => destinationFor(b.uri.fsPath, '.github/skills', name);
+  const confirm = (root: typeof a, destination: string, action?: string, beforeReturn?: () => void) => {
+    confirmations.push({ root: root.uri.fsPath, destination, action, beforeReturn });
+  };
+  const assertCopy = async (destination: string, name: string) => {
+    assert.equal(await fs.readFile(path.join(destination, 'SKILL.md'), 'utf8'), contents(name));
+  };
+
+  rootPicks.push({ names: ['A', 'B'] });
+  await install('review');
+  rootPicks.push({ names: ['A', 'B'], choice: 'B' });
+  await commands.get('selectProject')!();
+  confirm(b, copilot('review'));
+  await install('review');
+  confirm(b, copilot('review'), 'Change Project…');
+  rootPicks.push({ names: ['A', 'B'], choice: 'A' });
+  confirm(a, claude('review'));
+  await install('review');
+  assert.equal(project.active(), b);
+  assert.deepEqual(await fs.readdir(a.uri.fsPath), []);
+  assert.deepEqual(await fs.readdir(b.uri.fsPath), []);
+  assert.deepEqual((await catalog.read()).installations ?? [], []);
+
+  confirm(b, copilot('review'), 'Install');
+  await install('review');
+  await assertCopy(copilot('review'), 'review');
+  confirm(b, copilot('audit'), 'Change Project…');
+  rootPicks.push({ names: ['A', 'B'], choice: 'A' });
+  confirm(a, claude('audit'), 'Install');
+  await install('audit');
+  assert.equal(project.active(), a);
+  await assertCopy(claude('audit'), 'audit');
+  assert.equal(await entry(copilot('audit')), undefined);
+  assert.equal(await entry(claude('review')), undefined);
+
+  const moved = path.join(base, 'moved-a');
+  await fs.rename(a.uri.fsPath, moved);
+  rootPicks.push({ names: ['B'], choice: 'B' });
+  confirm(b, copilot('check'), 'Install', () => { workspace.workspaceFolders = [a]; });
+  await assert.rejects(install('check'), /Cannot open project folder/);
+  assert.equal(await entry(copilot('check')), undefined);
+  assert.equal(await entry(a.uri.fsPath), undefined);
+
+  workspace.workspaceFolders = [b];
+  rootPicks.push({ names: ['B'], choice: 'B' });
+  confirm(b, copilot('check'), 'Install');
+  await install('check');
+  await assertCopy(copilot('check'), 'check');
+  assert.deepEqual((await catalog.read()).installations?.map(record => [record.root, record.destination]), [
+    [b.uri.fsPath, copilot('review')], [a.uri.fsPath, claude('audit')], [b.uri.fsPath, copilot('check')],
+  ]);
+  assert.deepEqual(rootPicks, []);
+  assert.deepEqual(confirmations, []);
+});
+
 test('installed rows use Chat only when available and otherwise open the selected copy', async t => {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-chat-')));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
