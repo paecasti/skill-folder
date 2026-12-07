@@ -6,6 +6,7 @@ import * as path from 'node:path';
 import { test, TestContext } from 'node:test';
 import { Catalog, Installation } from '../src/catalog';
 import { openSkillChat } from '../src/chat';
+import { compareInstallation, readComparisonDiff } from '../src/comparison';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
 import { destinationFor, inspect, install, reconcile, withdraw } from '../src/installations';
 import { createDraft, deleteFavorite } from '../src/managed';
@@ -72,6 +73,83 @@ test('projects get separate, verified copies and directory substitutions are con
   assert.equal(await inspect(secondRecord, skill), 'updated');
   await fs.rm(destination, { recursive: true });
   assert.equal(await inspect(first, skill), 'available');
+});
+
+test('comparison lists relative changes from the library and reads text and binary safely', async t => {
+  const { root, source, catalog, skill, destination } = await fixture(t);
+  await fs.mkdir(path.join(source, 'notes'));
+  await fs.writeFile(path.join(source, 'notes', 'café.txt'), 'library café\n');
+  await fs.writeFile(path.join(source, 'image.bin'), Buffer.from([0x00, 0x41]));
+  await fs.writeFile(path.join(source, 'unchanged.bin'), Buffer.from([0x00, 0x4f]));
+  await fs.writeFile(path.join(source, 'utf16.txt'), Buffer.from('\ufefflibrary\n', 'utf16le'));
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const [record] = (await catalog.read()).installations!;
+
+  assert.deepEqual(await compareInstallation(catalog, record), { record, source, added: [], removed: [], modified: [] });
+  await fs.writeFile(path.join(destination, 'notes', 'added.txt'), 'installation only');
+  await fs.writeFile(path.join(source, 'notes', 'library-only.txt'), 'library only');
+  await fs.rm(path.join(destination, 'resource.txt'));
+  await fs.writeFile(path.join(destination, 'notes', 'café.txt'), 'edited café\n');
+  await fs.writeFile(path.join(destination, 'image.bin'), Buffer.from([0x00, 0x42]));
+  await fs.writeFile(path.join(destination, 'utf16.txt'), Buffer.from('\ufeffinstalled\n', 'utf16le'));
+
+  const before = await Promise.all([fingerprint(source), fingerprint(destination), fs.readFile(catalog.file, 'utf8')]);
+  assert.deepEqual(await compareInstallation(catalog, record), {
+    record, source,
+    added: ['notes/added.txt'],
+    removed: ['notes/library-only.txt', 'resource.txt'],
+    modified: ['image.bin', 'notes/café.txt', 'utf16.txt'],
+  });
+  assert.deepEqual(await readComparisonDiff(catalog, { record, source }, 'notes/café.txt'), {
+    library: 'library café\n', installed: 'edited café\n',
+  });
+  assert.deepEqual(await readComparisonDiff(catalog, { record, source }, 'utf16.txt'), {
+    library: 'library\n', installed: 'installed\n',
+  });
+  assert.deepEqual(await readComparisonDiff(catalog, { record, source }, 'image.bin'), {
+    library: undefined, installed: undefined,
+  });
+  assert.deepEqual(await Promise.all([fingerprint(source), fingerprint(destination), fs.readFile(catalog.file, 'utf8')]), before);
+});
+
+test('comparison preserves an edited installation when the library source is unavailable', async t => {
+  const { base, root, source, catalog, skill, destination } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const [record] = (await catalog.read()).installations!;
+  await fs.writeFile(path.join(destination, 'resource.txt'), 'local edits');
+  const before = await fingerprint(destination);
+
+  await fs.rename(source, path.join(base, 'offline'));
+  const catalogBefore = await fs.readFile(catalog.file, 'utf8');
+  assert.deepEqual(await compareInstallation(catalog, record), { unavailable: true, source });
+  assert.deepEqual(await readComparisonDiff(catalog, { record, source }, 'resource.txt'), { unavailable: true, source });
+  assert.equal(await fs.readFile(catalog.file, 'utf8'), catalogBefore);
+
+  await catalog.update(data => { data.skills = []; });
+  assert.deepEqual(await compareInstallation(catalog, record), { unavailable: true });
+  assert.equal(await fingerprint(destination), before);
+});
+
+test('a comparison rejects a replaced installation and links inserted after listing', async t => {
+  const { base, root, source, catalog, skill, destination } = await fixture(t);
+  await fs.mkdir(path.join(source, 'notes'));
+  await fs.writeFile(path.join(source, 'notes', 'file.txt'), 'library');
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const [record] = (await catalog.read()).installations!;
+  await fs.writeFile(path.join(destination, 'notes', 'file.txt'), 'installed');
+  const compared = await compareInstallation(catalog, record);
+  assert.ok(!('unavailable' in compared));
+  assert.deepEqual(compared.modified, ['notes/file.txt']);
+
+  const moved = path.join(base, 'moved');
+  await fs.rename(path.join(destination, 'notes'), moved);
+  await fs.symlink(moved, path.join(destination, 'notes'), process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(readComparisonDiff(catalog, compared, 'notes/file.txt'), /contains a link/);
+  await fs.unlink(path.join(destination, 'notes'));
+
+  await fs.rename(destination, path.join(base, 'original'));
+  await fs.mkdir(destination);
+  await assert.rejects(compareInstallation(catalog, record), /Could not verify the selected installation/);
 });
 
 test('a renamed source installs under its current manifest name and keeps the older copy', async t => {

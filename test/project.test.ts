@@ -34,6 +34,7 @@ test('My Library stays usable when the selected workspace root is unavailable', 
       workspaceFolders: [missing, healthy],
       getConfiguration: () => ({ get: (_key: string, fallback: string) => fallback }),
       onDidChangeConfiguration: () => ({ dispose() {} }),
+      registerFileSystemProvider: () => ({ dispose() {} }),
     },
   };
   const moduleLoader = require('node:module');

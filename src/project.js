@@ -1,8 +1,10 @@
 const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const { createHash } = require('node:crypto');
 const { getSkill } = require('./catalog');
 const { openSkillChat } = require('./chat');
+const { compareInstallation, readComparisonDiff } = require('./comparison');
 const { entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
 const { defaultSkillsPath, destinationFor, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
 const { readSkill } = require('./manifest');
@@ -170,9 +172,72 @@ class ProjectView {
   }
 }
 
+function pickComparisonFile({ record, source, added, removed, modified }) {
+  const groups = [
+    { label: 'Added to installed copy', files: added },
+    { label: 'Removed from installed copy', files: removed },
+    { label: 'Modified in installed copy', files: modified, canOpenDiff: true },
+  ];
+  const picker = vscode.window.createQuickPick();
+  picker.title = `Compare ${record.title} with Library Source`;
+  picker.placeholder = 'Filter by path or select a modified file to open its diff';
+  picker.items = [
+    { label: 'Library source (left)', detail: source, alwaysShow: true },
+    { label: 'Installed copy (right)', detail: record.destination, alwaysShow: true },
+    ...groups.filter(group => group.files.length > 0).flatMap(({ label, files, canOpenDiff }) => [
+      { label, kind: vscode.QuickPickItemKind.Separator },
+      ...files.map(relative => ({ label: relative, diffPath: canOpenDiff ? relative : undefined })),
+    ]),
+  ];
+  return new Promise(resolve => {
+    picker.onDidAccept(() => {
+      const relative = picker.selectedItems[0]?.diffPath;
+      if (!relative) return;
+      resolve(relative);
+      picker.hide();
+    });
+    picker.onDidHide(() => {
+      picker.dispose();
+      resolve(undefined);
+    });
+    picker.show();
+  });
+}
+
+function registerComparisonFileSystem(context, scheme, documents) {
+  const changed = new vscode.EventEmitter();
+  function readFile(uri) {
+    const contents = documents.get(uri.toString());
+    if (!contents) throw vscode.FileSystemError.FileNotFound(uri);
+    return contents;
+  }
+  function denyWrite(uri) {
+    throw vscode.FileSystemError.NoPermissions(uri);
+  }
+  context.subscriptions.push(changed, vscode.workspace.registerFileSystemProvider(scheme, {
+    onDidChangeFile: changed.event,
+    watch: () => new vscode.Disposable(() => {}),
+    stat: uri => ({ type: vscode.FileType.File, ctime: 0, mtime: 0, size: readFile(uri).length }),
+    readFile,
+    readDirectory: uri => { throw vscode.FileSystemError.FileNotFound(uri); },
+    createDirectory: denyWrite,
+    writeFile: denyWrite,
+    delete: denyWrite,
+    rename: denyWrite,
+  }, { isCaseSensitive: true, isReadonly: true }));
+}
+
 function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
   let lastChatOpen;
   const configuredPath = folder => project.target(folder).directory;
+  const comparisonScheme = 'pluginskills-comparison';
+  const comparisonDocuments = new Map();
+  registerComparisonFileSystem(context, comparisonScheme, comparisonDocuments);
+
+  function showUnavailableSource(source) {
+    const message = source ? `The library source is unavailable at ${source}.` : 'This installation has no library source.';
+    return vscode.window.showWarningMessage(message);
+  }
 
   function updateContext() {
     const folder = project.active();
@@ -199,6 +264,45 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
   });
   command('selectTarget', async () => {
     if (await project.chooseTarget()) refresh();
+  });
+  command('compareInstallation', async node => {
+    const { root } = await resolveWorkspaceRoot(project.active());
+    if (!root || !node?.record || !samePath(root, node.record.root)) {
+      throw new Error('Select an installation in the current project to compare with its library source.');
+    }
+    const compared = await compareInstallation(catalog, node.record);
+    if (compared.unavailable) {
+      await showUnavailableSource(compared.source);
+      return;
+    }
+    if (!compared.added.length && !compared.removed.length && !compared.modified.length) {
+      await vscode.window.showInformationMessage('No file differences.', {
+        modal: true, detail: `Library source: ${compared.source}\nInstalled copy: ${compared.record.destination}`,
+      });
+      return;
+    }
+    const relative = await pickComparisonFile(compared);
+    if (!relative) return;
+    const diff = await readComparisonDiff(catalog, compared, relative);
+    if (diff.unavailable) {
+      await showUnavailableSource(diff.source);
+      return;
+    }
+    if (diff.library === undefined || diff.installed === undefined) {
+      await vscode.window.showInformationMessage(`Cannot open a text diff for ${relative}. A file is binary or its encoding is unsupported.`);
+      return;
+    }
+
+    // Keep snapshots for the window session so editor history can resolve closed diffs.
+    // Repeated comparisons of the same contents reuse the same documents.
+    const snapshot = createHash('sha256').update(compared.record.identity).update('\0')
+      .update(diff.library).update('\0').update(diff.installed).digest('hex');
+    const library = vscode.Uri.from({ scheme: comparisonScheme, authority: `library-${snapshot}`, path: `/${relative}` });
+    const installed = library.with({ authority: `installed-${snapshot}` });
+    // A BOM makes VS Code decode these snapshots as UTF-8 regardless of files.encoding.
+    comparisonDocuments.set(library.toString(), Buffer.from(`\ufeff${diff.library}`));
+    comparisonDocuments.set(installed.toString(), Buffer.from(`\ufeff${diff.installed}`));
+    await vscode.commands.executeCommand('vscode.diff', library, installed, `${relative} (Library Source ↔ Installed Copy)`);
   });
   command('openInChat', async node => {
     const launch = { destination: node.record.destination, startedAt: Date.now(), pending: true };
