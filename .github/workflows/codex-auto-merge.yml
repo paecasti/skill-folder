@@ -1,0 +1,75 @@
+name: Codex Auto Merge
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: read
+  statuses: write
+
+concurrency:
+  group: codex-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  codex-review:
+    if: |
+      !github.event.pull_request.draft &&
+      github.event.pull_request.head.repo.full_name == github.repository
+
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Wait for Codex approval
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+
+        run: |
+          set -euo pipefail
+          START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+          for i in $(seq 1 30); do
+            CURRENT=$(gh api "repos/$REPO/pulls/$PR" \
+              --jq '.head.sha')
+
+            if [[ "$CURRENT" != "$SHA" ]]; then
+              exit 1
+            fi
+
+            REACTIONS=$(gh api --paginate \
+              "repos/$REPO/issues/$PR/reactions?per_page=100")
+
+            if echo "$REACTIONS" | jq -es \
+              --arg start "$START" \
+              'any(.[][];
+                .user.login == "chatgpt-codex-connector[bot]" and
+                .content == "+1" and
+                .created_at > $start)' > /dev/null; then
+
+              gh api --method POST "repos/$REPO/statuses/$SHA" \
+                -f state=success \
+                -f context=codex-approval \
+                -f description="Codex thumbs-up detected"
+
+              gh pr merge "$PR" \
+                --repo "$REPO" \
+                --auto \
+                --squash \
+                --match-head-commit "$SHA"
+
+              exit 0
+            fi
+
+            sleep 30
+          done
+
+          echo "No fresh Codex approval detected"
+          exit 1
