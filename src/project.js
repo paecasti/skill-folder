@@ -90,19 +90,27 @@ class ProjectView {
     return { label: targetForPath(directory)?.label ?? portablePath(directory), directory };
   }
 
-  isInTarget(file) {
+  async isInTarget(file, alias) {
     const folder = this.active();
     if (!folder) return false;
-    let parent;
+    const candidates = alias ? [file, alias] : [file];
     try {
-      parent = skillsDirectory(folder.uri.fsPath, this.target(folder).directory);
+      const configured = this.target(folder).directory;
+      const matches = root => {
+        const parent = skillsDirectory(root, configured);
+        // A save can create an unmanaged folder that occupies an installation destination.
+        return candidates.some(candidate => {
+          if (!contains(parent, candidate)) return false;
+          const name = path.relative(parent, candidate).split(path.sep)[0];
+          return validInstallationName(process.platform === 'win32' ? name.toLowerCase() : name);
+        });
+      };
+      const workspacePath = folder.uri.fsPath;
+      // The editor can open a canonical path while the workspace uses a link to the same root.
+      return matches(workspacePath) || matches(await fs.realpath(workspacePath));
     } catch {
       return false;
     }
-    // A save can create an unmanaged folder that occupies an installation destination.
-    if (!contains(parent, file)) return false;
-    const name = path.relative(parent, file).split(path.sep)[0];
-    return validInstallationName(process.platform === 'win32' ? name.toLowerCase() : name);
   }
 
   async chooseTarget() {

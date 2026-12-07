@@ -45,7 +45,7 @@ async function activate(context) {
         if (!isTracked(file)) {
           const resolved = await fs.promises.realpath(file).catch(() => undefined);
           const alias = resolved && !samePath(file, resolved) ? resolved : undefined;
-          if (!project.isInTarget(file) && !(alias && (isTracked(alias) || project.isInTarget(alias)))) return;
+          if (!(alias && isTracked(alias)) && !(await project.isInTarget(file, alias))) return;
           file = resolved ?? file;
         }
         refresh();

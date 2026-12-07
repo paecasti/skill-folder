@@ -10,6 +10,8 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-save-')));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const root = path.join(base, 'project');
+  const workspacePath = path.join(base, 'project-alias');
+  const linkType = process.platform === 'win32' ? 'junction' : 'dir';
   const source = path.join(base, 'review');
   const target = path.join(root, '.custom', 'skills');
   const destination = path.join(target, 'review');
@@ -19,6 +21,7 @@ test('the save listener skips tree scans for unrelated files and updates both vi
     await fs.writeFile(path.join(directory, 'SKILL.md'), manifest);
     await fs.writeFile(path.join(directory, 'notes', 'index.txt'), 'Original notes');
   }
+  await fs.symlink(root, workspacePath, linkType);
   const catalog = new Catalog(path.join(base, 'catalog'));
   await catalog.update(async data => {
     data.categories = ['first', 'second'].map(id => ({ id, name: id, parent: null }));
@@ -57,7 +60,7 @@ test('the save listener skips tree scans for unrelated files and updates both vi
       onDidChangeWindowState: () => disposable,
     },
     workspace: {
-      workspaceFolders: [{ name: 'project', uri: uri(root) }],
+      workspaceFolders: [{ name: 'project', uri: uri(workspacePath) }],
       getConfiguration: () => ({ get: () => '.custom/skills' }),
       onDidChangeConfiguration: () => disposable,
       onDidChangeWorkspaceFolders: () => disposable,
@@ -111,6 +114,7 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   }
 
   await save(path.join(root, 'README.md'), 'Unrelated documentation');
+  await save(path.join(workspacePath, 'notes.txt'), 'Unrelated file opened via the workspace alias');
   await save(path.join(base, 'review-other', 'SKILL.md'), manifest);
   await save(path.join(root, '.custom', 'skills-other', 'review', 'notes.txt'), 'Sibling target');
   await save(path.join(target, 'README.md'), 'Target documentation');
@@ -134,7 +138,7 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   }
 
   const workspaceLink = path.join(root, 'linked-review');
-  await fs.symlink(source, workspaceLink, process.platform === 'win32' ? 'junction' : 'dir');
+  await fs.symlink(source, workspaceLink, linkType);
   await save(path.join(workspaceLink, 'notes', 'index.txt'), 'Updated source notes');
   await renderedState('updated');
 
@@ -160,6 +164,7 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   await commands.get('pluginSkills.refresh')!();
   const [available] = (await library.getChildren()).filter(row => row.skill?.id === 'other');
   assert.equal(available.installation.state, 'available');
+  // Open the destination through its canonical path while VS Code uses the workspace alias.
   await save(path.join(target, process.platform === 'win32' ? 'OTHER' : 'other', 'notes.txt'), 'Unmanaged skill folder');
   const [occupied] = (await library.getChildren()).filter(row => row.skill?.id === 'other');
   assert.equal(occupied.installation.state, 'occupied');
