@@ -83,7 +83,7 @@ class ProjectView {
     if (!root) return { state: 'available' };
     const managed = rows.find(row => row.record.skillId === skill.id);
     if (managed) return { ...managed, destination: managed.record.destination };
-    const name = skill.installationName || manifest.name;
+    const name = manifest.name;
     if (!name || manifest.problem) return { state: 'available' };
     let destination;
     try {
@@ -168,7 +168,7 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     const manifest = await readSkill(skill.origin.directory);
     if (manifest.problem) throw new Error(manifest.problem);
     const configured = configuredPath(folder);
-    const destination = destinationFor(root, configured, skill.installationName || manifest.name);
+    const destination = destinationFor(root, configured, manifest.name);
     const action = await vscode.window.showInformationMessage(`Install “${node.title}” in ${folder.name}?`, {
       modal: true, detail: destination,
     }, 'Install');
