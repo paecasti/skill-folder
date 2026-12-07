@@ -5,9 +5,9 @@ const { createHash } = require('node:crypto');
 const { getSkill } = require('./catalog');
 const { chatDisabledSetting, isChatAvailable, openSkillChat } = require('./chat');
 const { compareInstallation, readComparisonDiff } = require('./comparison');
-const { entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
+const { contains, entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
 const { defaultSkillsPath, destinationFor, getVerifiedInstallation, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
-const { readSkill } = require('./manifest');
+const { readSkill, validInstallationName } = require('./manifest');
 
 const stateLabel = {
   installed: 'Installed', occupied: 'Destination occupied', conflict: 'Destination conflict',
@@ -88,6 +88,29 @@ class ProjectView {
     if (selected) return selected;
     const directory = configuredDefaultPath(folder);
     return { label: targetForPath(directory)?.label ?? portablePath(directory), directory };
+  }
+
+  async isInTarget(file, alias) {
+    const folder = this.active();
+    if (!folder) return false;
+    const candidates = alias ? [file, alias] : [file];
+    try {
+      const configured = this.target(folder).directory;
+      const matches = root => {
+        const parent = skillsDirectory(root, configured);
+        // A save can create an unmanaged folder that occupies an installation destination.
+        return candidates.some(candidate => {
+          if (!contains(parent, candidate)) return false;
+          const name = path.relative(parent, candidate).split(path.sep)[0];
+          return validInstallationName(process.platform === 'win32' ? name.toLowerCase() : name);
+        });
+      };
+      const workspacePath = folder.uri.fsPath;
+      // The editor can open a canonical path while the workspace uses a link to the same root.
+      return matches(workspacePath) || matches(await fs.realpath(workspacePath));
+    } catch {
+      return false;
+    }
   }
 
   async chooseTarget() {

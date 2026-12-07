@@ -361,11 +361,11 @@ function registerLibrary(context, catalog, library, view, refresh) {
   return command;
 }
 
-async function rememberSavedSkill(catalog, document) {
-  if (document.uri.scheme !== 'file' || path.basename(document.uri.fsPath) !== 'SKILL.md') return;
-  const directory = path.dirname(document.uri.fsPath);
+async function rememberSavedSkill(catalog, data, file) {
+  if (path.basename(file) !== 'SKILL.md') return;
+  const directory = path.dirname(file);
   const matches = skill => path.relative(skill.origin.directory, directory) === '';
-  if (!(await catalog.read()).skills.some(matches)) return;
+  if (!data.skills.some(matches)) return;
   const manifest = await readSkill(directory);
   if (manifest.unavailable) return;
   await catalog.update(data => {
