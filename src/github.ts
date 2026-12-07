@@ -188,6 +188,6 @@ export class GitHub {
         }
       }
       signal?.throwIfAborted();
-    });
+    }, signal);
   }
 }

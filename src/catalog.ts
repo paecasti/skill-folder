@@ -62,7 +62,8 @@ export class Catalog {
     }
   }
 
-  async update<T>(change: (data: CatalogData, save: () => Promise<void>) => T | Promise<T>): Promise<T> {
+  async update<T>(change: (data: CatalogData, save: () => Promise<void>) => T | Promise<T>, signal?: AbortSignal): Promise<T> {
+    signal?.throwIfAborted();
     await fs.mkdir(this.directory, { recursive: true });
     const release = await lock(this.directory, {
       lockfilePath: path.join(this.directory, 'catalog.lock'),
@@ -71,12 +72,15 @@ export class Catalog {
     });
     const temporary = path.join(this.directory, `${randomUUID()}.tmp`);
     try {
+      signal?.throwIfAborted();
       const data = await this.read();
       let saved = JSON.stringify(data, null, 2);
       const save = async (): Promise<void> => {
         const next = JSON.stringify(data, null, 2);
         if (next === saved) return;
         await fs.writeFile(temporary, next, { flag: 'wx' });
+        // Cancellation is safe until the atomic replacement starts.
+        signal?.throwIfAborted();
         await fs.rename(temporary, this.file);
         saved = next;
       };

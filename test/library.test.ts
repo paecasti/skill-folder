@@ -28,6 +28,28 @@ test('catalog changes from two windows survive and share one skill across catego
   assert.deepEqual((await second.read()).skills[0].categories, []);
 });
 
+test('canceling a catalog update after writing the temporary file preserves the previous catalog', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-cancel-catalog-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const catalog = new Catalog(root);
+  await catalog.update(data => saveCategory(data, { id: 'existing', name: 'Existing', parent: null }));
+  const before = await catalog.read();
+  const controller = new AbortController();
+  const disk = require('node:fs/promises') as typeof fs;
+  const writeFile = disk.writeFile;
+  t.mock.method(disk, 'writeFile', async (...args: Parameters<typeof fs.writeFile>) => {
+    await writeFile(...args);
+    const [file] = args;
+    if (typeof file === 'string' && path.dirname(file) === root && path.extname(file) === '.tmp') controller.abort();
+  });
+
+  await assert.rejects(catalog.update(data => {
+    saveCategory(data, { id: 'canceled', name: 'Canceled', parent: null });
+  }, controller.signal), { name: 'AbortError' });
+  assert.deepEqual(await catalog.read(), before);
+  assert.deepEqual(await fs.readdir(root), ['catalog.json']);
+});
+
 test('category moves reject descendants', () => {
   const data: CatalogData = { categories: [], skills: [] };
   saveCategory(data, { id: 'a', name: 'A', parent: null });
