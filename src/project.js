@@ -69,9 +69,12 @@ class ProjectView {
   async snapshot(data, folder) {
     const { root, problem } = await resolveWorkspaceRoot(folder);
     if (!root) return { problem, rows: [] };
-    const rows = await Promise.all((data.installations ?? []).filter(record => samePath(record.root, root)).map(async record => ({
-      record, state: await inspect(record, data.skills.find(skill => skill.id === record.skillId)),
-    })));
+    const rows = await Promise.all((data.installations ?? []).filter(record => samePath(record.root, root)).map(async record => {
+      const state = await inspect(record, data.skills.find(skill => skill.id === record.skillId));
+      const problem = state === 'conflict' && record.retiring
+        ? `An interrupted removal needs attention. Recorded holding folder: ${record.retiring.directory}` : undefined;
+      return { record, state, problem };
+    }));
     return { root, rows: rows.filter(row => row.state !== 'available') };
   }
 
@@ -96,12 +99,12 @@ class ProjectView {
     if (node) return [];
     const data = await this.catalog.read();
     const { rows, problem } = await this.snapshot(data, this.active());
-    if (problem) return [{ problem }];
+    if (problem) return [{ kind: 'projectUnavailable', problem }];
     return rows.sort((a, b) => a.record.title.localeCompare(b.record.title, 'es'));
   }
 
   getTreeItem(node) {
-    if (node.problem) {
+    if (node.kind === 'projectUnavailable') {
       const item = new vscode.TreeItem(stateLabel.projectUnavailable);
       item.tooltip = node.problem;
       return item;
@@ -109,7 +112,7 @@ class ProjectView {
     const item = new vscode.TreeItem(node.record.title);
     item.id = node.record.destination;
     item.description = stateLabel[node.state];
-    item.tooltip = node.record.destination;
+    item.tooltip = [node.record.destination, node.problem].filter(Boolean).join('\n');
     item.iconPath = new vscode.ThemeIcon('package');
     item.contextValue = `pluginSkillsProject_${node.state}`;
     if (['installed', 'modified', 'updated'].includes(node.state)) {
@@ -135,8 +138,11 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
   };
 
   command('refresh', async () => {
-    await recover();
-    refresh();
+    try {
+      await recover();
+    } finally {
+      refresh();
+    }
   });
   command('selectProject', async () => {
     if (await project.choose()) refresh();

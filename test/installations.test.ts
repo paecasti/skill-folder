@@ -4,7 +4,7 @@ import { readdirSync, writeFileSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test, TestContext } from 'node:test';
-import { Catalog } from '../src/catalog';
+import { Catalog, Installation } from '../src/catalog';
 import { openSkillChat } from '../src/chat';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
 import { destinationFor, inspect, install, reconcile, withdraw } from '../src/installations';
@@ -36,6 +36,17 @@ async function fixture(t: TestContext) {
   await catalog.update(data => { data.skills.push(skill); });
   const destination = destinationFor(root, defaultPath, 'review');
   return { base, source, root, second, catalog, skill, destination };
+}
+
+async function interruptWithdrawal(catalog: Catalog, record: Installation) {
+  const directory = await fs.mkdtemp(path.join(record.root, '.pluginskills-'));
+  const identity = identityOf(await entry(directory))!;
+  await catalog.update(data => {
+    data.installations!.find(item => item.destination === record.destination)!.retiring = { directory, identity };
+  });
+  const held = path.join(directory, 'skill');
+  await publishDirectory(record.destination, held);
+  return { directory, held };
 }
 
 test('projects get separate, verified copies and directory substitutions are conflicts', async t => {
@@ -193,13 +204,54 @@ test('withdrawal preserves substitutions and works after the favorite is deleted
 test('recovery restores a withdrawal interrupted after moving the directory', async t => {
   const { root, catalog, skill, destination } = await fixture(t);
   await install(catalog, root, defaultPath, skill.id, destination, check);
-  const holding = await fs.mkdtemp(path.join(root, '.pluginskills-'));
-  const identity = identityOf(await entry(holding))!;
-  await catalog.update(data => { data.installations![0].retiring = { directory: holding, identity }; });
-  await publishDirectory(destination, path.join(holding, 'skill'));
+  const [record] = (await catalog.read()).installations!;
+  const { directory } = await interruptWithdrawal(catalog, record);
   await reconcile(catalog, root);
   assert.equal(await inspect((await catalog.read()).installations![0], skill), 'installed');
-  assert.equal(await entry(holding), undefined);
+  assert.equal(await entry(directory), undefined);
+});
+
+test('a withdrawal recovery conflict preserves both copies and leaves other destinations usable', async t => {
+  const { base, root, catalog, skill, destination } = await fixture(t);
+  const other = await createDraft(catalog, null, 'Other skill');
+  await fs.writeFile(path.join(other.origin.directory, 'SKILL.md'), manifest.replace('name: review', 'name: other-skill'));
+  const otherDestination = destinationFor(root, defaultPath, 'other-skill');
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  await install(catalog, root, defaultPath, other.id, otherDestination, check);
+  const [record, otherRecord] = (await catalog.read()).installations!;
+  const { directory, held } = await interruptWithdrawal(catalog, record);
+  const { directory: otherHolding } = await interruptWithdrawal(catalog, otherRecord);
+  await fs.mkdir(destination);
+  await fs.writeFile(path.join(destination, 'resource.txt'), 'unrelated copy');
+
+  await reconcile(catalog, root);
+  const [conflict, restored] = (await catalog.read()).installations!;
+  assert.equal(await inspect(conflict), 'conflict');
+  assert.ok(conflict.retiring);
+  assert.equal(await inspect(restored), 'installed');
+  assert.equal(await entry(otherHolding), undefined);
+  await assert.rejects(withdraw(catalog, conflict), /interrupted removal/);
+  const blockedPath = path.relative(root, held);
+  const blockedDestination = destinationFor(root, blockedPath, 'other-skill');
+  await assert.rejects(install(catalog, root, blockedPath, other.id, blockedDestination, check), /interrupted removal/);
+
+  await fs.writeFile(path.join(otherDestination, 'edit.txt'), 'project edit');
+  await assert.rejects(withdraw(catalog, restored, { parent: directory, name: 'backup', excluded: [] }), /separate/);
+  await withdraw(catalog, restored, { parent: base, name: 'backup', excluded: [] });
+  assert.equal(await fs.readFile(path.join(base, 'backup', 'edit.txt'), 'utf8'), 'project edit');
+  assert.equal(await entry(otherDestination), undefined);
+  await install(catalog, root, defaultPath, other.id, otherDestination, check);
+  assert.equal(await fingerprint(otherDestination), await fingerprint(other.origin.directory));
+  assert.equal(await fs.readFile(path.join(held, 'resource.txt'), 'utf8'), 'resource');
+  assert.equal(await fs.readFile(path.join(destination, 'resource.txt'), 'utf8'), 'unrelated copy');
+
+  const moved = path.join(base, 'moved-conflict');
+  await fs.rename(destination, moved);
+  await reconcile(catalog, root);
+  assert.equal(await inspect((await catalog.read()).installations![0]), 'installed');
+  assert.equal(await entry(directory), undefined);
+  assert.equal(await fs.readFile(path.join(destination, 'resource.txt'), 'utf8'), 'resource');
+  assert.equal(await fs.readFile(path.join(moved, 'resource.txt'), 'utf8'), 'unrelated copy');
 });
 
 test('private drafts survive a restart, install with resources and can be deleted separately', async t => {
