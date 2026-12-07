@@ -220,6 +220,11 @@
         "category": "PluginSkills"
       },
       {
+        "command": "pluginSkills.revealInstalledSkill",
+        "title": "Show Installed Skill Folder",
+        "category": "PluginSkills"
+      },
+      {
         "command": "pluginSkills.create",
         "title": "Create Locally",
         "category": "PluginSkills"
@@ -370,6 +375,16 @@
           "group": "1_chat"
         },
         {
+          "command": "pluginSkills.openInstalledSkill",
+          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "group": "1_files@1"
+        },
+        {
+          "command": "pluginSkills.revealInstalledSkill",
+          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "group": "1_files@2"
+        },
+        {
           "command": "pluginSkills.compareInstallation",
           "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
           "group": "2_compare"
@@ -451,6 +466,10 @@
         },
         {
           "command": "pluginSkills.openInstalledSkill",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.revealInstalledSkill",
           "when": "false"
         },
         {

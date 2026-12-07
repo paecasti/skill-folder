@@ -302,14 +302,18 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     return node.record;
   }
 
-  async function openInstalledSkill(node) {
+  async function verifiedInstalledSkillFile(node) {
     const selected = await selectedInstallation(node);
     const record = await getVerifiedInstallation(await catalog.read(), selected);
     const file = path.join(record.destination, 'SKILL.md');
     if (!(await entry(file))?.isFile() || !samePath(file, await fs.realpath(file))) {
       throw new Error('SKILL.md must be a regular file in the selected installation.');
     }
-    const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    return vscode.Uri.file(file);
+  }
+
+  async function openInstalledSkill(node) {
+    const document = await vscode.workspace.openTextDocument(await verifiedInstalledSkillFile(node));
     await vscode.window.showTextDocument(document);
   }
 
@@ -374,6 +378,9 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     await vscode.commands.executeCommand('vscode.diff', library, installed, `${relative} (Library Source ↔ Installed Copy)`);
   });
   command('openInstalledSkill', openInstalledSkill);
+  command('revealInstalledSkill', async node => {
+    await vscode.commands.executeCommand('revealFileInOS', await verifiedInstalledSkillFile(node));
+  });
   command('openInChat', async node => {
     const selected = await selectedInstallation(node);
     const launch = { destination: selected.destination, startedAt: Date.now(), pending: true };
