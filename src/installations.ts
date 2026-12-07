@@ -22,7 +22,14 @@ export function destinationFor(root: string, configured: string, name: string): 
 }
 
 export async function inspect(record: Installation, skill?: Skill): Promise<InstallationState> {
-  if (record.staging || record.retiring) return 'pending';
+  if (record.retiring) {
+    try {
+      return (await removalRecovery(record, record.retiring)).problem ? 'conflict' : 'pending';
+    } catch {
+      return 'conflict';
+    }
+  }
+  if (record.staging) return 'pending';
   let hash: string;
   try {
     await checkedDirectory(record.root, path.dirname(record.destination));
@@ -50,22 +57,42 @@ function removeRecord(data: CatalogData, record: Installation): void {
   data.installations = data.installations?.filter(entry => entry !== record);
 }
 
-async function recoverPending(data: CatalogData, root?: string): Promise<void> {
+async function removalRecovery(record: Installation, { directory, identity }: NonNullable<Installation['retiring']>) {
+  assertTemporary(record.root, directory);
+  await checkedDirectory(record.root, path.dirname(record.destination));
+  const holding = await entry(directory);
+  if (!holding) return {};
+  if (identityOf(holding) !== identity || !samePath(directory, await fs.realpath(directory))) {
+    return { problem: `Could not verify the interrupted removal folder at ${directory}.` };
+  }
+  const held = path.join(directory, 'skill');
+  const copy = await entry(held);
+  if (!copy) return {};
+  if (identityOf(copy) !== record.identity) {
+    return { problem: `Could not verify the original copy from the interrupted removal at ${held}.` };
+  }
+  if (await entry(record.destination)) {
+    return { problem: `Could not undo the interrupted removal. The original copy remains at ${held}.` };
+  }
+  return { held };
+}
+
+function journalDirectories(record: Installation): string[] {
+  return [record.staging?.directory, record.retiring?.directory].filter((directory): directory is string => directory !== undefined);
+}
+
+async function recoverPending(data: CatalogData, root: string, destination?: string): Promise<void> {
   for (const record of data.installations ?? []) {
-    if (root && !samePath(record.root, root)) continue;
+    if (!samePath(record.root, root) || (!record.staging && !record.retiring)) continue;
+    if (destination && ![record.destination, ...journalDirectories(record)].some(directory => overlaps(directory, destination))) continue;
     if (record.retiring) {
-      const { directory, identity } = record.retiring;
-      assertTemporary(record.root, directory);
-      await checkedDirectory(record.root, path.dirname(record.destination));
-      const held = path.join(directory, 'skill');
-      const heldEntry = await entry(held);
-      if (heldEntry) {
-        if (identityOf(await entry(directory)) !== identity || identityOf(heldEntry) !== record.identity || await entry(record.destination)) {
-          throw new Error(`Could not undo the interrupted removal. The original copy remains at ${held}.`);
-        }
-        await publishDirectory(held, record.destination);
+      const { held, problem } = await removalRecovery(record, record.retiring);
+      if (problem) {
+        if (destination) throw new Error(problem);
+        continue;
       }
-      await cleanStaging(directory, identity);
+      if (held) await publishDirectory(held, record.destination);
+      await cleanStaging(record.retiring.directory, record.retiring.identity);
       delete record.retiring;
     }
     if (!record.staging) continue;
@@ -107,7 +134,7 @@ async function saveBackup(record: Installation, data: CatalogData, backup: Backu
   if (!samePath(parent, backup.parent)) throw new Error('The backup destination has changed.');
   const destination = path.join(parent, backup.name);
   const excluded = [record.destination, ...backup.excluded,
-    ...(data.installations ?? []).map(item => path.dirname(item.destination)),
+    ...(data.installations ?? []).flatMap(item => [path.dirname(item.destination), ...journalDirectories(item)]),
     ...data.skills.map(skill => skill.origin.directory)];
   const components = destination.toLowerCase().split(path.sep);
   const discoveryPath = components.some((name, index) => components[index + 1] === 'skills' &&
@@ -137,7 +164,7 @@ async function saveBackup(record: Installation, data: CatalogData, backup: Backu
 
 export async function withdraw(catalog: Catalog, selected: Installation, backup?: Backup): Promise<void> {
   await catalog.update(async (data, save) => {
-    await recoverPending(data, selected.root);
+    await recoverPending(data, selected.root, selected.destination);
     const record = data.installations?.find(item => samePath(item.destination, selected.destination) && item.identity === selected.identity);
     if (!record) throw new Error('The selected installation changed. Refresh before removing it.');
     if (data.skills.some(skill => overlaps(skill.origin.directory, record.destination))) {
@@ -195,13 +222,13 @@ export async function install(
 ): Promise<void> {
   await catalog.update(async (data, save) => {
     check();
-    await recoverPending(data, root);
     const skill = getSkill(data, skillId);
     const manifest = await readSkill(skill.origin.directory);
     if (manifest.problem) throw new Error(manifest.problem);
     const name = skill.installationName || manifest.name;
     const destination = destinationFor(root, configured, name);
     if (!samePath(destination, expected)) throw new Error('The destination changed. Start the installation again.');
+    await recoverPending(data, root, destination);
     const parent = path.dirname(destination);
     await checkedDirectory(root, parent);
     const source = await fs.realpath(skill.origin.directory);
