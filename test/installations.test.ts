@@ -221,3 +221,32 @@ test('private drafts survive a restart, install with resources and can be delete
   await withdraw(restarted, record);
   assert.equal(await entry(destination), undefined);
 });
+
+test('managed deletion preserves sources referenced by other library entries', async t => {
+  const { catalog, skill } = await fixture(t);
+  const managed = await createDraft(catalog, null, 'Managed skill');
+  const directory = managed.origin.directory;
+  const nested = path.join(directory, 'nested');
+  await fs.mkdir(nested);
+  await fs.writeFile(path.join(nested, 'SKILL.md'), manifest);
+  const shared = { id: 'shared', origin: { kind: 'linked' as const, directory }, categories: [] };
+  const child = { id: 'child', origin: { kind: 'linked' as const, directory: nested }, categories: [] };
+  const otherWindow = new Catalog(catalog.directory);
+  await otherWindow.update(data => { data.skills.push(shared, child); });
+
+  const before = await catalog.read();
+  await assert.rejects(deleteFavorite(catalog, managed), /Another library entry/);
+  assert.deepEqual(await catalog.read(), before);
+  assert.ok((await readSkill(directory)).name);
+
+  await deleteFavorite(otherWindow, shared);
+  await assert.rejects(deleteFavorite(catalog, managed), /Another library entry/);
+  assert.equal(await fs.readFile(path.join(nested, 'SKILL.md'), 'utf8'), manifest);
+  assert.deepEqual((await catalog.read()).skills, [skill, managed, child]);
+
+  await deleteFavorite(otherWindow, child);
+  await deleteFavorite(catalog, managed);
+  assert.equal(await entry(directory), undefined);
+  assert.deepEqual((await catalog.read()).skills, [skill]);
+  assert.equal(await fs.readFile(path.join(skill.origin.directory, 'SKILL.md'), 'utf8'), manifest);
+});
