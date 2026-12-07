@@ -22,6 +22,7 @@ STALE = "b" * 40
 PR_ARGS = ("27", "--repo", REPO)
 AUTO_MERGE = ("pr", "merge", *PR_ARGS, "--auto", "--squash", "--match-head-commit", HEAD)
 DISABLE = ("pr", "merge", *PR_ARGS, "--disable-auto")
+RULESET_NODE_ID = "RRS_test_42"
 
 
 def summary(sha=HEAD, *, findings=False):
@@ -47,13 +48,17 @@ class CodexAutoMergeTest(unittest.TestCase):
         self.fail_status = None
         self.fail_merge = False
         self.fail_ruleset = False
+        self.fail_graphql = False
         self.rule = dict(type="required_status_checks", ruleset_id=42, parameters={
             "required_status_checks": [{"context": "codex-approval", "integration_id": 15368}],
             "strict_required_status_checks_policy": False,
         })
         self.rules = [self.rule]
         self.ruleset = dict(id=42, target="branch", enforcement="active",
-                            bypass_actors=[], rules=[self.rule])
+                            bypass_actors=[], rules=[self.rule], node_id=RULESET_NODE_ID)
+        self.graphql_node = dict(id=RULESET_NODE_ID, databaseId=42, enforcement="ACTIVE",
+                                 bypassActors={"totalCount": 0})
+        self.graphql_response = {"data": {"node": self.graphql_node}}
         self.env = dict(REPO=REPO, PR="27", EVENT_SHA=HEAD, EVENT_ACTION="opened",
                         TRUSTED_APPROVAL_PRODUCER="true")
         self.views = itertools.count(1)
@@ -96,6 +101,12 @@ class CodexAutoMergeTest(unittest.TestCase):
             if self.fail_ruleset:
                 raise subprocess.CalledProcessError(1, command)
             return json.dumps(self.ruleset)
+        if args[:2] == ("api", "graphql"):
+            self.assertIn("bypassActors(first: 1) { totalCount }", args[3])
+            self.assertEqual(args[4:], ("-f", f"id={RULESET_NODE_ID}"))
+            if self.fail_graphql:
+                raise subprocess.CalledProcessError(1, command)
+            return json.dumps(self.graphql_response)
         self.fail(f"Unexpected gh command: {args}")
 
     def run_workflow(self):
@@ -228,6 +239,7 @@ class CodexAutoMergeTest(unittest.TestCase):
                     del check["integration_id"]
                 elif case == "hidden bypasses":
                     del self.ruleset["bypass_actors"]
+                    del self.ruleset["node_id"]
                 elif case == "bypass":
                     self.ruleset["bypass_actors"] = [{"actor_type": "RepositoryRole", "bypass_mode": "always"}]
                 elif case == "inactive":
@@ -240,6 +252,56 @@ class CodexAutoMergeTest(unittest.TestCase):
                     self.fail_ruleset = True
                 with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
                     self.run_workflow()
+                self.assertEqual(self.statuses, ["pending", "success"])
+                self.assert_no_activation()
+
+    def test_hidden_rest_list_uses_explicit_zero_from_graphql(self):
+        del self.ruleset["bypass_actors"]
+        self.run_workflow()
+        self.assertTrue(any(args[:2] == ("api", "graphql") for args in self.calls))
+        self.assertEqual(self.statuses, ["pending", "success"])
+        self.assertEqual(self.calls[-1], AUTO_MERGE)
+
+    def test_graphql_requires_a_confirmed_active_ruleset_and_zero_bypasses(self):
+        overrides = (
+            {"id": "another_node"}, {"databaseId": 43}, {"enforcement": "DISABLED"},
+            {"bypassActors": None}, {"bypassActors": {}}, {"bypassActors": {"totalCount": None}},
+            {"bypassActors": {"totalCount": False}}, {"bypassActors": {"totalCount": 1}},
+        )
+        for override in overrides:
+            with self.subTest(override=override):
+                self.setUp()
+                del self.ruleset["bypass_actors"]
+                self.graphql_node.update(override)
+                with self.assertRaisesRegex(RuntimeError, "with no bypass"):
+                    self.run_workflow()
+                self.assertEqual(self.statuses, ["pending", "success"])
+                self.assert_no_activation()
+
+    def test_missing_or_failed_graphql_response_preserves_review_status(self):
+        for case in ("missing node", "partial error", "request failed"):
+            with self.subTest(case=case):
+                self.setUp()
+                del self.ruleset["bypass_actors"]
+                if case == "missing node":
+                    self.graphql_response["data"]["node"] = None
+                elif case == "partial error":
+                    self.graphql_response["errors"] = [{"type": "FORBIDDEN"}]
+                else:
+                    self.fail_graphql = True
+                with self.assertRaises((RuntimeError, subprocess.CalledProcessError)):
+                    self.run_workflow()
+                self.assertEqual(self.statuses, ["pending", "success"])
+                self.assert_no_activation()
+
+    def test_visible_rest_list_takes_precedence_over_graphql(self):
+        for reported_value in (None, [{"actor_type": "RepositoryRole", "bypass_mode": "pull_request"}]):
+            with self.subTest(reported_value=reported_value):
+                self.setUp()
+                self.ruleset["bypass_actors"] = reported_value
+                with self.assertRaisesRegex(RuntimeError, "with no bypass"):
+                    self.run_workflow()
+                self.assertFalse(any(args[:2] == ("api", "graphql") for args in self.calls))
                 self.assertEqual(self.statuses, ["pending", "success"])
                 self.assert_no_activation()
 
