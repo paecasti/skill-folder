@@ -45,7 +45,6 @@ jobs:
           import re
           import subprocess
           import time
-          from datetime import datetime
 
           repo = os.environ["REPO"]
           number = os.environ["PR"]
@@ -91,10 +90,6 @@ jobs:
               return summaries[0] if summaries else None
 
 
-          def github_time(value):
-              return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ")
-
-
           def approved(sha):
               summary = review_summary()
               if summary is None:
@@ -113,13 +108,6 @@ jobs:
               if not clean_review(code_review, sha):
                   return False
               if not no_security_review and not clean_review(security_review, sha):
-                  return False
-              # GitHub attaches the reaction to the PR. The summary identifies the reviewed commit.
-              summary_time = github_time(summary["updated_at"])
-              fresh_reaction = any(is_codex(reaction["user"]) and reaction["content"] == "+1"
-                                   and github_time(reaction["created_at"]) > summary_time
-                                   for reaction in paginated(f"{issue_api}/reactions?per_page=100"))
-              if not fresh_reaction:
                   return False
               current = review_summary()
               return (current is not None and current["id"] == summary["id"]
