@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { Catalog, getCategory, getSkill, Skill } from './catalog';
+import { Catalog, CatalogData, getCategory, getSkill, Skill } from './catalog';
 import { checkedDirectory, cleanStaging, entry, identityOf, overlaps, samePath } from './filesystem';
 import { validInstallationName } from './manifest';
 
@@ -17,6 +17,7 @@ export async function addManaged(
   metadata: (directory: string) => Omit<Skill, 'id' | 'categories'>,
   prepare: (directory: string) => Promise<void>,
   signal?: AbortSignal,
+  validate?: (data: CatalogData) => void,
 ): Promise<Skill> {
   await fs.mkdir(catalog.directory, { recursive: true });
   const root = await fs.realpath(catalog.directory);
@@ -34,6 +35,7 @@ export async function addManaged(
   try {
     await prepare(directory);
     await catalog.update(data => {
+      validate?.(data);
       if (category) getCategory(data, category);
       data.skills.push(skill);
     }, signal);
