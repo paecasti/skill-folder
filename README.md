@@ -17,6 +17,8 @@ Use **Select Skill Target** in **In This Project** to choose where **Install** c
 
 **My Library** shows the installation status for the selected target. **In This Project** lists managed copies across all targets, so you can remove one copy independently. When you remove an edited copy, the extension asks you to back it up and verifies the backup before proceeding. Installing and moving skill folders has been verified on Windows. On Linux, the extension uses GNU `mv`. Support for publishing skill folders on macOS is pending.
 
+In **In This Project**, right-click an installation and choose **Compare with Library Source** to see which files were added, removed, or modified relative to the library. Select a modified text file to open a read-only diff with the library source on the left and the installed copy on the right.
+
 ## Open a skill in VS Code Chat
 
 With the built-in Chat enabled in VS Code 1.109 or later, open an installed skill in **In This Project** or use **Open in Chat**. PluginSkills starts a new conversation in VS Code Chat with `/skill-name` ready to edit or send. The installed skill must be visible to VS Code Chat. [Use Agent Skills in VS Code](https://code.visualstudio.com/docs/agent-customization/agent-skills)

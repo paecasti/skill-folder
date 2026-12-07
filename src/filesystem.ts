@@ -63,46 +63,79 @@ export async function checkedDirectory(root: string, directory: string, create =
 
 export type CheckCancelled = () => void;
 
-export async function fingerprint(
-  directory: string, check: CheckCancelled = () => {}, copyTo?: string,
-): Promise<string> {
-  const hash = createHash('sha256');
+export async function* skillEntries(directory: string, check: CheckCancelled = () => {}) {
   const root = await entry(directory);
   if (!root?.isDirectory() || root.isSymbolicLink() || !samePath(directory, await fs.realpath(directory))) {
     throw new Error(`The folder is no longer available. ${directory}`);
   }
-  async function walk(relative: string): Promise<void> {
+  async function* walk(relative: string): AsyncGenerator<{ relative: string; kind: 'd' | 'f' }> {
     const base = path.join(directory, relative);
+    if (relative && !samePath(base, await fs.realpath(base))) {
+      throw new Error(`The skill contains a link or an unsupported file. ${relative}`);
+    }
     for (const name of (await fs.readdir(base)).sort()) {
       check();
       if (!portableSegment(name)) throw new Error(`Unsupported file name. ${name}`);
       const key = relative ? `${relative}/${name}` : name;
-      const source = path.join(directory, key);
-      const destination = copyTo && path.join(copyTo, key);
-      const stat = await entry(source);
+      const stat = await entry(path.join(directory, key));
       if (stat?.isDirectory() && !stat.isSymbolicLink()) {
-        hash.update(JSON.stringify(['d', key]));
-        if (destination) await fs.mkdir(destination);
-        await walk(key);
+        yield { relative: key, kind: 'd' };
+        yield* walk(key);
       } else if (stat?.isFile() && !stat.isSymbolicLink()) {
-        if (destination) await fs.copyFile(source, destination, constants.COPYFILE_EXCL);
-        const fileHash = createHash('sha256');
-        const file = await fs.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-        try {
-          for await (const chunk of file.createReadStream({ autoClose: false })) {
-            check();
-            fileHash.update(chunk);
-          }
-        } finally {
-          await file.close();
-        }
-        hash.update(JSON.stringify(['f', key, fileHash.digest('hex')]));
+        yield { relative: key, kind: 'f' };
       } else {
         throw new Error(`The skill contains a link or an unsupported file. ${key}`);
       }
     }
   }
-  await walk('');
+  yield* walk('');
+}
+
+export async function openRegularFile(file: string): Promise<fs.FileHandle> {
+  const expected = await entry(file);
+  if (!expected?.isFile()) throw new Error(`The file is unavailable or is a link. ${file}`);
+  const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+  try {
+    const opened = await handle.stat({ bigint: true });
+    if (!opened.isFile() || opened.dev !== expected.dev || opened.ino !== expected.ino) {
+      throw new Error(`The file changed while opening it. ${file}`);
+    }
+    return handle;
+  } catch (error) {
+    await handle.close();
+    throw error;
+  }
+}
+
+export async function fileFingerprint(file: string, check: CheckCancelled = () => {}): Promise<string> {
+  const hash = createHash('sha256');
+  const handle = await openRegularFile(file);
+  try {
+    for await (const chunk of handle.createReadStream({ autoClose: false })) {
+      check();
+      hash.update(chunk);
+    }
+  } finally {
+    await handle.close();
+  }
+  return hash.digest('hex');
+}
+
+export async function fingerprint(
+  directory: string, check: CheckCancelled = () => {}, copyTo?: string,
+): Promise<string> {
+  const hash = createHash('sha256');
+  for await (const { relative, kind } of skillEntries(directory, check)) {
+    const source = path.join(directory, relative);
+    const destination = copyTo && path.join(copyTo, relative);
+    if (kind === 'd') {
+      hash.update(JSON.stringify([kind, relative]));
+      if (destination) await fs.mkdir(destination);
+    } else {
+      if (destination) await fs.copyFile(source, destination, constants.COPYFILE_EXCL);
+      hash.update(JSON.stringify([kind, relative, await fileFingerprint(source, check)]));
+    }
+  }
   check();
   return hash.digest('hex');
 }

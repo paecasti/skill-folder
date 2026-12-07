@@ -199,6 +199,11 @@
         "icon": "$(remove)"
       },
       {
+        "command": "pluginSkills.compareInstallation",
+        "title": "Compare with Library Source",
+        "category": "PluginSkills"
+      },
+      {
         "command": "pluginSkills.openInChat",
         "title": "Open in Chat",
         "category": "PluginSkills",
@@ -350,6 +355,11 @@
           "group": "1_chat"
         },
         {
+          "command": "pluginSkills.compareInstallation",
+          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "group": "2_compare"
+        },
+        {
           "command": "pluginSkills.reveal",
           "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_(ready|draft)_/",
           "group": "1_edit@3"
@@ -410,6 +420,10 @@
         },
         {
           "command": "pluginSkills.withdraw",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.compareInstallation",
           "when": "false"
         },
         {
