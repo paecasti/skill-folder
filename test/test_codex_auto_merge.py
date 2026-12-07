@@ -19,6 +19,8 @@ SCRIPT = compile(textwrap.dedent(re.search(
 REPO = "paecasti/skill-folder"
 HEAD = "a" * 40
 STALE = "b" * 40
+HEAD_BRANCH = "codex/reviewed-change"
+HEAD_REF = f"refs/heads/{HEAD_BRANCH}"
 PR_ARGS = ("27", "--repo", REPO)
 AUTO_MERGE = ("pr", "merge", *PR_ARGS, "--auto", "--squash", "--match-head-commit", HEAD)
 DISABLE = ("pr", "merge", *PR_ARGS, "--disable-auto")
@@ -37,7 +39,7 @@ def summary(sha=HEAD, *, findings=False):
 
 class CodexAutoMergeTest(unittest.TestCase):
     def setUp(self):
-        self.pr = dict(baseRefName="main", headRefOid=HEAD, state="OPEN",
+        self.pr = dict(baseRefName="main", headRefName=HEAD_BRANCH, headRefOid=HEAD, state="OPEN",
                        isDraft=False, isCrossRepository=False, autoMergeRequest=None)
         self.pr_changes = {}
         self.review = summary()
@@ -59,14 +61,40 @@ class CodexAutoMergeTest(unittest.TestCase):
         self.graphql_node = dict(id=RULESET_NODE_ID, databaseId=42, enforcement="ACTIVE",
                                  bypassActors={"totalCount": 0})
         self.graphql_response = {"data": {"node": self.graphql_node}}
+        self.source_ref = dict(name=HEAD_BRANCH, prefix="refs/heads/", target={"oid": HEAD},
+                               refUpdateRule=None, rules={"totalCount": 0}, asHead={"totalCount": 0})
+        self.cleanup_pr = dict(merged=False, baseRefName="main", headRefName=HEAD_BRANCH,
+                               headRefOid=HEAD, isCrossRepository=False)
+        self.cleanup = dict(nameWithOwner=REPO, deleteBranchOnMerge=True,
+                            defaultBranchRef={"name": "main"}, pullRequest=self.cleanup_pr,
+                            source=None, asBase={"totalCount": 0})
+        self.cleanup_response = {"data": {"repository": self.cleanup}}
+        self.fail_delete = False
+        self.source_after_failed_delete = self.source_ref
         self.env = dict(REPO=REPO, PR="27", EVENT_SHA=HEAD, EVENT_ACTION="opened",
                         TRUSTED_APPROVAL_PRODUCER="true")
         self.views = itertools.count(1)
         self.comment_reads = itertools.count(1)
 
-    def mock_gh(self, command, *, timeout, check=False):
-        self.assertEqual(command[0], "gh")
+    def mock_command(self, command, *, timeout, check=False, env=None):
         self.assertEqual(timeout, 60)
+        if command[0] == "git":
+            self.calls.append(tuple(command))
+            self.assertTrue(check)
+            if command[1] == "init":
+                self.assertEqual(command[2:4], ["--bare", "--quiet"])
+            else:
+                self.assertEqual(command[3:], [
+                    "-c", "credential.helper=", "-c", "credential.https://github.com.helper=!gh auth git-credential",
+                    "push", f"--force-with-lease={HEAD_REF}:{HEAD}", f"https://github.com/{REPO}.git", f":{HEAD_REF}",
+                ])
+                self.assertEqual(env["GIT_TERMINAL_PROMPT"], "0")
+                if self.fail_delete:
+                    self.cleanup["source"] = self.source_after_failed_delete
+                    raise subprocess.CalledProcessError(1, command)
+                self.cleanup["source"] = None
+            return subprocess.CompletedProcess(command, 0)
+        self.assertEqual(command[0], "gh")
         args = tuple(command[1:])
         self.calls.append(args)
         if args[:2] == ("pr", "view"):
@@ -83,6 +111,7 @@ class CodexAutoMergeTest(unittest.TestCase):
             if self.fail_merge:
                 raise subprocess.CalledProcessError(1, command)
             self.merged_or_queued = "queued" if self.pr.get("mergeStateStatus") == "BLOCKED" else "merged"
+            self.cleanup_pr["merged"] = self.merged_or_queued == "merged"
             return subprocess.CompletedProcess(command, 0)
         if args[:3] == ("api", "--method", "POST"):
             self.assertEqual(args[3], f"repos/{REPO}/statuses/{HEAD}")
@@ -102,6 +131,11 @@ class CodexAutoMergeTest(unittest.TestCase):
                 raise subprocess.CalledProcessError(1, command)
             return json.dumps(self.ruleset)
         if args[:2] == ("api", "graphql"):
+            if "associatedPullRequests" in args[3]:
+                self.assertEqual(args[4:], ("-f", "owner=paecasti", "-f", "name=skill-folder",
+                                           "-F", "number=27", "-f", f"branch={HEAD_BRANCH}",
+                                           "-f", f"ref={HEAD_REF}"))
+                return json.dumps(self.cleanup_response)
             self.assertIn("bypassActors(first: 1) { totalCount }", args[3])
             self.assertEqual(args[4:], ("-f", f"id={RULESET_NODE_ID}"))
             if self.fail_graphql:
@@ -111,34 +145,42 @@ class CodexAutoMergeTest(unittest.TestCase):
 
     def run_workflow(self):
         with (patch.dict(os.environ, self.env, clear=True),
-              patch.object(subprocess, "check_output", side_effect=self.mock_gh),
-              patch.object(subprocess, "run", side_effect=self.mock_gh),
-              patch.object(time, "sleep"), contextlib.redirect_stdout(io.StringIO())):
+              patch.object(subprocess, "check_output", side_effect=self.mock_command),
+              patch.object(subprocess, "run", side_effect=self.mock_command),
+              patch.object(time, "sleep"), contextlib.redirect_stdout(io.StringIO()) as output):
             exec(SCRIPT, {})
+        return output.getvalue()
+
+    def git_calls(self):
+        return [args for args in self.calls if args[0] == "git"]
 
     def assert_no_activation(self):
         self.assertNotIn(AUTO_MERGE, self.calls)
         self.assertIsNone(self.merged_or_queued)
+        self.assertEqual(self.git_calls(), [])
 
     def test_publishes_success_before_request_with_validated_sha(self):
         self.run_workflow()
         self.assertEqual(self.statuses, ["pending", "success"])
-        self.assertEqual(self.calls[-1], AUTO_MERGE)
         publish = next(i for i, args in enumerate(self.calls) if "state=success" in args)
         rule_read = self.calls.index(("api", f"repos/{REPO}/rulesets/42?includes_parents=true"))
+        merge = self.calls.index(AUTO_MERGE)
         self.assertLess(publish, rule_read)
-        self.assertLess(rule_read, len(self.calls) - 1)
+        self.assertLess(rule_read, merge)
+        self.assertEqual(self.calls[merge + 1][:2], ("api", "graphql"))
 
     def test_blocked_pr_can_wait_for_other_required_checks(self):
         self.pr["mergeStateStatus"] = "BLOCKED"
+        self.cleanup["source"] = self.source_ref
         self.run_workflow()
         self.assertEqual(self.merged_or_queued, "queued")
         self.assertEqual(self.statuses, ["pending", "success"])
+        self.assertEqual(self.git_calls(), [])
 
     def test_comment_event_uses_the_current_head(self):
         self.env.update(EVENT_SHA="", EVENT_ACTION="edited")
         self.run_workflow()
-        self.assertEqual(self.calls[-1], AUTO_MERGE)
+        self.assertIn(AUTO_MERGE, self.calls)
 
     def test_synchronize_cancels_stale_auto_merge_before_reenabling(self):
         self.env["EVENT_ACTION"] = "synchronize"
@@ -193,7 +235,7 @@ class CodexAutoMergeTest(unittest.TestCase):
         self.run_workflow()
         comments = [args for args in self.calls if "/comments?" in args[-1]]
         self.assertEqual(len(comments), 6)
-        self.assertEqual(self.calls[-1], AUTO_MERGE)
+        self.assertIn(AUTO_MERGE, self.calls)
 
     def test_head_change_before_success_blocks_activation(self):
         self.pr_changes[3] = dict(headRefOid=STALE)
@@ -260,7 +302,7 @@ class CodexAutoMergeTest(unittest.TestCase):
         self.run_workflow()
         self.assertTrue(any(args[:2] == ("api", "graphql") for args in self.calls))
         self.assertEqual(self.statuses, ["pending", "success"])
-        self.assertEqual(self.calls[-1], AUTO_MERGE)
+        self.assertIn(AUTO_MERGE, self.calls)
 
     def test_graphql_requires_a_confirmed_active_ruleset_and_zero_bypasses(self):
         overrides = (
@@ -322,6 +364,69 @@ class CodexAutoMergeTest(unittest.TestCase):
         self.assertEqual(tuple(caught.exception.cmd[1:]), AUTO_MERGE)
         self.assertEqual(self.statuses, ["pending", "success"])
         self.assertIsNone(self.merged_or_queued)
+        self.assertEqual(self.git_calls(), [])
+
+    def test_matching_unprotected_branch_is_deleted_after_merge_confirmation(self):
+        self.cleanup["source"] = self.source_ref
+        self.run_workflow()
+        init, push = self.git_calls()
+        self.assertLess(self.calls.index(AUTO_MERGE), self.calls.index(init))
+        self.assertEqual(init[-1], push[2])
+        self.assertIn(f"--force-with-lease={HEAD_REF}:{HEAD}", push)
+        self.assertEqual(self.statuses, ["pending", "success"])
+
+    def test_cleanup_skips_ineligible_branches_after_merge(self):
+        cases = (
+            ("cleanup", {"deleteBranchOnMerge": False}),
+            ("cleanup", {"defaultBranchRef": {"name": HEAD_BRANCH}}),
+            ("cleanup", {"source": None}),
+            ("cleanup", {"asBase": {"totalCount": 1}}),
+            ("cleanup_pr", {"isCrossRepository": True}),
+            ("cleanup_pr", {"baseRefName": "other"}),
+            ("cleanup_pr", {"headRefName": "codex/other"}),
+            ("cleanup_pr", {"headRefOid": STALE}),
+            ("source_ref", {"target": {"oid": STALE}}),
+            ("source_ref", {"name": "codex/other"}),
+            ("source_ref", {"prefix": "refs/tags/"}),
+            ("source_ref", {"refUpdateRule": {"allowsDeletions": False}}),
+            ("source_ref", {"rules": {"totalCount": 1}}),
+            ("source_ref", {"asHead": {"totalCount": 1}}),
+            ("source_ref", {"asHead": {"totalCount": False}}),
+        )
+        for target, override in cases:
+            with self.subTest(target=target, override=override):
+                self.setUp()
+                self.cleanup["source"] = self.source_ref
+                getattr(self, target).update(override)
+                self.run_workflow()
+                self.assertEqual(self.git_calls(), [])
+                self.assertEqual(self.statuses, ["pending", "success"])
+
+    def test_cleanup_does_not_retry_deletion_if_git_refuses_it(self):
+        self.cleanup["source"] = self.source_ref
+        self.fail_delete = True
+        self.source_after_failed_delete = {**self.source_ref, "target": {"oid": STALE}}
+        with self.assertRaises(subprocess.CalledProcessError):
+            self.run_workflow()
+        self.assertEqual(len(self.git_calls()), 2)
+        self.assertEqual(self.cleanup["source"]["target"]["oid"], STALE)
+        self.assertEqual(self.statuses, ["pending", "success"])
+
+    def test_cleanup_accepts_native_deletion_racing_with_the_git_push(self):
+        self.cleanup["source"] = self.source_ref
+        self.fail_delete = True
+        self.source_after_failed_delete = None
+        self.assertIn("Source branch already deleted", self.run_workflow())
+        self.assertEqual(len(self.git_calls()), 2)
+        self.assertEqual(self.statuses, ["pending", "success"])
+
+    def test_partial_cleanup_response_is_reported_without_changing_approval(self):
+        self.cleanup["source"] = self.source_ref
+        self.cleanup_response["errors"] = [{"type": "FORBIDDEN"}]
+        with self.assertRaisesRegex(RuntimeError, "branch cleanup eligibility"):
+            self.run_workflow()
+        self.assertEqual(self.git_calls(), [])
+        self.assertEqual(self.statuses, ["pending", "success"])
 
 
 if __name__ == "__main__":
