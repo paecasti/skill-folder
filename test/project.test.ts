@@ -45,7 +45,7 @@ test('My Library stays usable when the selected workspace root is unavailable', 
   const { LibraryView } = require('../src/library');
   mockLoad.mock.restore();
 
-  const project = new ProjectView(catalog);
+  const project = new ProjectView(catalog, new Map());
   project.selected = missing.uri.toString();
   const library = new LibraryView(catalog, project);
   const commands = new Map<string, () => Promise<void>>();

@@ -13,7 +13,9 @@ npm test
 
 Press **F5** and open **PluginSkills** in the Activity Bar of the development window. **My Library** works with or without a project open. Open the project where you want to install a skill in that window. In a multi-root workspace, select a project in **In This Project** or when you install a skill.
 
-The default destination is `.agents/skills/`. Set `pluginSkills.installationPath` to change the relative path for a project. When you remove an edited copy, the extension asks you to back it up and verifies the backup before proceeding. Installing and moving skill folders has been verified on Windows. On Linux, the extension uses GNU `mv`. Support for publishing skill folders on macOS is pending.
+Use **Select Skill Target** in **In This Project** to choose where **Install** copies a skill. OpenAI Codex uses `.agents/skills/`, Claude Code uses `.claude/skills/`, and GitHub Copilot uses `.github/skills/`. The choice is remembered for the selected project root in the current workspace. **Project Default** uses `pluginSkills.installationPath`, which defaults to `.agents/skills/`.
+
+**My Library** shows the installation status for the selected target. **In This Project** lists managed copies across all targets, so you can remove one copy independently. When you remove an edited copy, the extension asks you to back it up and verifies the backup before proceeding. Installing and moving skill folders has been verified on Windows. On Linux, the extension uses GNU `mv`. Support for publishing skill folders on macOS is pending.
 
 ## Open a skill in VS Code Chat
 

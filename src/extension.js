@@ -7,7 +7,7 @@ const { ProjectView, localRoots, registerProject } = require('./project');
 async function activate(context) {
   const catalog = new Catalog(context.globalStorageUri.fsPath);
   await fs.promises.mkdir(catalog.directory, { recursive: true });
-  const project = new ProjectView(catalog);
+  const project = new ProjectView(catalog, context.workspaceState);
   const library = new LibraryView(catalog, project);
   const libraryTree = vscode.window.createTreeView('pluginSkills.library', { treeDataProvider: library });
   const projectTree = vscode.window.createTreeView('pluginSkills.project', { treeDataProvider: project });
