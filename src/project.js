@@ -1,7 +1,7 @@
 const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
-const { randomUUID } = require('node:crypto');
+const { createHash } = require('node:crypto');
 const { getSkill } = require('./catalog');
 const { openSkillChat } = require('./chat');
 const { compareInstallation, readComparisonDiff } = require('./comparison');
@@ -204,14 +204,35 @@ function pickComparisonFile({ record, source, added, removed, modified }) {
   });
 }
 
+function registerComparisonFileSystem(context, scheme, documents) {
+  const changed = new vscode.EventEmitter();
+  function readFile(uri) {
+    const contents = documents.get(uri.toString());
+    if (!contents) throw vscode.FileSystemError.FileNotFound(uri);
+    return contents;
+  }
+  function denyWrite(uri) {
+    throw vscode.FileSystemError.NoPermissions(uri);
+  }
+  context.subscriptions.push(changed, vscode.workspace.registerFileSystemProvider(scheme, {
+    onDidChangeFile: changed.event,
+    watch: () => new vscode.Disposable(() => {}),
+    stat: uri => ({ type: vscode.FileType.File, ctime: 0, mtime: 0, size: readFile(uri).length }),
+    readFile,
+    readDirectory: uri => { throw vscode.FileSystemError.FileNotFound(uri); },
+    createDirectory: denyWrite,
+    writeFile: denyWrite,
+    delete: denyWrite,
+    rename: denyWrite,
+  }, { isCaseSensitive: true, isReadonly: true }));
+}
+
 function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
   let lastChatOpen;
   const configuredPath = folder => project.target(folder).directory;
   const comparisonScheme = 'pluginskills-comparison';
   const comparisonDocuments = new Map();
-  context.subscriptions.push(vscode.workspace.registerTextDocumentContentProvider(comparisonScheme, {
-    provideTextDocumentContent: uri => comparisonDocuments.get(uri.toString()),
-  }));
+  registerComparisonFileSystem(context, comparisonScheme, comparisonDocuments);
 
   function showUnavailableSource(source) {
     const message = source ? `The library source is unavailable at ${source}.` : 'This installation has no library source.';
@@ -272,17 +293,16 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
       return;
     }
 
-    const query = randomUUID();
-    const library = vscode.Uri.from({ scheme: comparisonScheme, authority: 'library', path: `/${relative}`, query });
-    const installed = library.with({ authority: 'installed' });
-    comparisonDocuments.set(library.toString(), diff.library);
-    comparisonDocuments.set(installed.toString(), diff.installed);
-    try {
-      await vscode.commands.executeCommand('vscode.diff', library, installed, `${relative} (Library Source ↔ Installed Copy)`);
-    } finally {
-      comparisonDocuments.delete(library.toString());
-      comparisonDocuments.delete(installed.toString());
-    }
+    // Keep snapshots for the window session so editor history can resolve closed diffs.
+    // Repeated comparisons of the same contents reuse the same documents.
+    const snapshot = createHash('sha256').update(compared.record.identity).update('\0')
+      .update(diff.library).update('\0').update(diff.installed).digest('hex');
+    const library = vscode.Uri.from({ scheme: comparisonScheme, authority: `library-${snapshot}`, path: `/${relative}` });
+    const installed = library.with({ authority: `installed-${snapshot}` });
+    // A BOM makes VS Code decode these snapshots as UTF-8 regardless of files.encoding.
+    comparisonDocuments.set(library.toString(), Buffer.from(`\ufeff${diff.library}`));
+    comparisonDocuments.set(installed.toString(), Buffer.from(`\ufeff${diff.installed}`));
+    await vscode.commands.executeCommand('vscode.diff', library, installed, `${relative} (Library Source ↔ Installed Copy)`);
   });
   command('openInChat', async node => {
     const launch = { destination: node.record.destination, startedAt: Date.now(), pending: true };
