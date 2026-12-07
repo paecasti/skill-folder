@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Catalog, getCategory, getSkill, Skill } from './catalog';
-import { checkedDirectory, cleanStaging, entry, identityOf, samePath } from './filesystem';
+import { checkedDirectory, cleanStaging, entry, identityOf, overlaps, samePath } from './filesystem';
 import { validInstallationName } from './manifest';
 
 export function draftName(title: string): string {
@@ -68,6 +68,9 @@ export async function deleteFavorite(catalog: Catalog, selected: Skill): Promise
     const root = await fs.realpath(catalog.directory);
     const parent = path.join(root, 'content');
     if (!samePath(directory, path.join(parent, skill.id))) throw new Error('This folder is outside the managed library storage.');
+    if (data.skills.some(item => item.id !== skill.id && overlaps(item.origin.directory, directory))) {
+      throw new Error('Another library entry uses this folder. Remove or relink that entry first.');
+    }
     await checkedDirectory(root, parent);
     const stat = await entry(directory);
     const identity = identityOf(stat);
