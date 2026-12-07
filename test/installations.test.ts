@@ -302,3 +302,26 @@ test('managed deletion preserves sources referenced by other library entries', a
   assert.deepEqual((await catalog.read()).skills, [skill]);
   assert.equal(await fs.readFile(path.join(skill.origin.directory, 'SKILL.md'), 'utf8'), manifest);
 });
+
+test('one project tracks and withdraws each agent target independently', async t => {
+  const { root, source, catalog, skill } = await fixture(t);
+  const targets = ['.claude/skills', '.agents/skills', '.github/skills'];
+  const destinations = targets.map(target => destinationFor(root, target, 'review'));
+  for (const [index, target] of targets.entries()) {
+    await install(catalog, root, target, skill.id, destinations[index], check);
+  }
+
+  const restarted = new Catalog(catalog.directory);
+  await reconcile(restarted, root);
+  const records = (await restarted.read()).installations!;
+  assert.deepEqual(records.map(record => record.destination), destinations);
+  for (const record of records) assert.equal(await inspect(record, skill), 'installed');
+
+  for (const [index, record] of records.entries()) {
+    await withdraw(restarted, record);
+    assert.equal(await entry(record.destination), undefined);
+    assert.deepEqual((await restarted.read()).installations!.map(item => item.destination), destinations.slice(index + 1));
+    for (const remaining of records.slice(index + 1)) assert.equal(await inspect(remaining, skill), 'installed');
+  }
+  assert.equal(await fs.readFile(path.join(source, 'SKILL.md'), 'utf8'), manifest);
+});

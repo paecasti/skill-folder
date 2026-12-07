@@ -13,11 +13,24 @@ const stateLabel = {
   projectUnavailable: 'Project unavailable',
 };
 
+const standardTargets = [
+  { id: 'claude', label: 'Claude Code', directory: '.claude/skills' },
+  { id: 'codex', label: 'OpenAI Codex', directory: defaultSkillsPath },
+  { id: 'copilot', label: 'GitHub Copilot', directory: '.github/skills' },
+];
+
+const portablePath = directory => directory.replaceAll('\\', '/');
+const targetKey = folder => `installationTarget:${folder.uri.toString()}`;
+
+function targetForPath(directory) {
+  return standardTargets.find(target => samePath(target.directory, portablePath(directory)));
+}
+
 function localRoots() {
   return (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
 }
 
-function configuredPath(folder) {
+function configuredDefaultPath(folder) {
   return vscode.workspace.getConfiguration('pluginSkills', folder.uri).get('installationPath', defaultSkillsPath);
 }
 
@@ -38,8 +51,9 @@ class ProjectView {
   onDidChangeTreeData = this.changed.event;
   selected;
 
-  constructor(catalog) {
+  constructor(catalog, workspaceState) {
     this.catalog = catalog;
+    this.workspaceState = workspaceState;
   }
 
   active() {
@@ -66,6 +80,32 @@ class ProjectView {
     return root?.folder;
   }
 
+  target(folder) {
+    const selected = standardTargets.find(target => target.id === this.workspaceState.get(targetKey(folder)));
+    if (selected) return selected;
+    const directory = configuredDefaultPath(folder);
+    return { label: targetForPath(directory)?.label ?? portablePath(directory), directory };
+  }
+
+  async chooseTarget() {
+    const folder = this.active() ?? await this.choose();
+    if (!folder) return false;
+    const directory = configuredDefaultPath(folder);
+    const defaultTarget = targetForPath(directory);
+    const targets = [
+      { label: defaultTarget ? `${defaultTarget.label} (Project Default)` : 'Project Default', directory },
+      ...standardTargets.filter(target => target.id !== defaultTarget?.id),
+    ];
+    const current = this.target(folder);
+    const selected = await vscode.window.showQuickPick(targets.map(target => ({
+      label: target.label, description: portablePath(target.directory), target,
+      detail: samePath(portablePath(target.directory), portablePath(current.directory)) ? 'Current target' : undefined,
+    })), { placeHolder: `Choose the skill target for ${folder.name}` });
+    if (!selected) return false;
+    await this.workspaceState.update(targetKey(folder), selected.target.id);
+    return true;
+  }
+
   async snapshot(data, folder) {
     const { root, problem } = await resolveWorkspaceRoot(folder);
     if (!root) return { problem, rows: [] };
@@ -81,13 +121,20 @@ class ProjectView {
   async status({ root, problem, rows }, folder, skill, manifest) {
     if (problem) return { state: 'projectUnavailable', problem };
     if (!root) return { state: 'available' };
-    const managed = rows.find(row => row.record.skillId === skill.id);
+    const configured = this.target(folder).directory;
+    let parent;
+    try {
+      parent = skillsDirectory(root, configured);
+    } catch (error) {
+      return { state: 'conflict', problem: error.message };
+    }
+    const managed = rows.find(row => row.record.skillId === skill.id && samePath(path.dirname(row.record.destination), parent));
     if (managed) return { ...managed, destination: managed.record.destination };
     const name = skill.installationName || manifest.name;
     if (!name || manifest.problem) return { state: 'available' };
     let destination;
     try {
-      destination = destinationFor(root, configuredPath(folder), name);
+      destination = destinationFor(root, configured, name);
       await checkedDirectory(root, path.dirname(destination));
       return { state: await entry(destination) ? 'occupied' : 'available', destination };
     } catch (error) {
@@ -111,7 +158,8 @@ class ProjectView {
     }
     const item = new vscode.TreeItem(node.record.title);
     item.id = node.record.destination;
-    item.description = stateLabel[node.state];
+    const directory = path.relative(node.record.root, path.dirname(node.record.destination));
+    item.description = `${stateLabel[node.state]} · ${targetForPath(directory)?.label ?? portablePath(directory)}`;
     item.tooltip = [node.record.destination, node.problem].filter(Boolean).join('\n');
     item.iconPath = new vscode.ThemeIcon('package');
     item.contextValue = `pluginSkillsProject_${node.state}`;
@@ -124,10 +172,12 @@ class ProjectView {
 
 function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
   let lastChatOpen;
+  const configuredPath = folder => project.target(folder).directory;
 
   function updateContext() {
-    tree.description = project.active()?.name;
-    return vscode.commands.executeCommand('setContext', 'pluginSkills.projectNeedsSelection', localRoots().length > 1 && !project.active());
+    const folder = project.active();
+    tree.description = folder ? `${folder.name} · ${project.target(folder).label}` : undefined;
+    return vscode.commands.executeCommand('setContext', 'pluginSkills.projectNeedsSelection', localRoots().length > 1 && !folder);
   }
 
   const recover = async () => {
@@ -146,6 +196,9 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
   });
   command('selectProject', async () => {
     if (await project.choose()) refresh();
+  });
+  command('selectTarget', async () => {
+    if (await project.chooseTarget()) refresh();
   });
   command('openInChat', async node => {
     const launch = { destination: node.record.destination, startedAt: Date.now(), pending: true };
@@ -210,7 +263,7 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
       });
       if (!name) return;
       const excluded = await Promise.all(localRoots().map(async folder =>
-        skillsDirectory(await fs.realpath(folder.uri.fsPath), configuredPath(folder))));
+        skillsDirectory(await fs.realpath(folder.uri.fsPath), configuredDefaultPath(folder))));
       backup = { parent, name, excluded };
     }
     try {

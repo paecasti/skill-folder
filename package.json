@@ -187,6 +187,12 @@
         "icon": "$(folder-opened)"
       },
       {
+        "command": "pluginSkills.selectTarget",
+        "title": "Select Skill Target",
+        "category": "PluginSkills",
+        "icon": "$(target)"
+      },
+      {
         "command": "pluginSkills.withdraw",
         "title": "Remove from Project",
         "category": "PluginSkills",
@@ -250,6 +256,11 @@
           "command": "pluginSkills.selectProject",
           "when": "view == pluginSkills.project && pluginSkills.hasProject",
           "group": "navigation@1"
+        },
+        {
+          "command": "pluginSkills.selectTarget",
+          "when": "view == pluginSkills.project && pluginSkills.hasProject",
+          "group": "navigation@2"
         }
       ],
       "view/item/context": [
@@ -422,7 +433,7 @@
           "type": "string",
           "default": ".agents/skills",
           "scope": "resource",
-          "description": "Path relative to the project root where PluginSkills installs skills."
+          "description": "Default skill installation path relative to the project root. Select Skill Target can choose another destination for the project."
         }
       }
     }
