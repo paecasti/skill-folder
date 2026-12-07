@@ -336,7 +336,7 @@
         },
         {
           "command": "pluginSkills.install",
-          "when": "view == pluginSkills.library && viewItem == pluginSkillsFavorite_ready_available",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_ready_(available|projectUnavailable)$/",
           "group": "inline"
         },
         {

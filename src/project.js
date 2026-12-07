@@ -32,6 +32,18 @@ function localRoots() {
   return (vscode.workspace.workspaceFolders ?? []).filter(folder => folder.uri.scheme === 'file');
 }
 
+async function pickProjectRoot(roots) {
+  if (roots.length === 0) {
+    const action = await vscode.window.showInformationMessage('Open a folder to install this skill.', 'Open Folder…');
+    if (action) await vscode.commands.executeCommand('vscode.openFolder');
+    return;
+  }
+  const selection = await vscode.window.showQuickPick(roots.map(folder => ({
+    label: folder.name, description: folder.uri.fsPath, folder,
+  })), { placeHolder: 'Select the project root' });
+  return selection?.folder;
+}
+
 function configuredDefaultPath(folder) {
   return vscode.workspace.getConfiguration('pluginSkills', folder.uri).get('installationPath', defaultSkillsPath);
 }
@@ -46,6 +58,14 @@ async function resolveWorkspaceRoot(folder) {
   } catch (error) {
     return { problem: `Cannot open project folder ${folder.uri.fsPath}\n${error.message}` };
   }
+}
+
+async function pickInstallRoot() {
+  const roots = await Promise.all(localRoots().map(async folder => ({ folder, ...await resolveWorkspaceRoot(folder) })));
+  const available = roots.filter(({ root }) => root);
+  if (!available.length && roots.length) throw new Error(roots[0].problem);
+  const folder = await pickProjectRoot(available.map(selection => selection.folder));
+  return available.find(selection => selection.folder === folder);
 }
 
 class ProjectView {
@@ -70,17 +90,10 @@ class ProjectView {
 
   async choose() {
     const roots = localRoots();
-    if (roots.length === 0) {
-      const action = await vscode.window.showInformationMessage('Open a folder to install this skill.', 'Open Folder…');
-      if (action) await vscode.commands.executeCommand('vscode.openFolder');
-      return;
-    }
     if (roots.length === 1) return roots[0];
-    const root = await vscode.window.showQuickPick(roots.map(folder => ({
-      label: folder.name, description: folder.uri.fsPath, folder,
-    })), { placeHolder: 'Select the project root' });
-    if (root) this.selected = root.folder.uri.toString();
-    return root?.folder;
+    const folder = await pickProjectRoot(roots);
+    if (folder) this.selected = folder.uri.toString();
+    return folder;
   }
 
   target(folder) {
@@ -257,7 +270,6 @@ function registerComparisonFileSystem(context, scheme, documents) {
 function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
   let lastChatOpen;
   let chatAvailabilityRequest = 0;
-  const configuredPath = folder => project.target(folder).directory;
   const comparisonScheme = 'pluginskills-comparison';
   const comparisonDocuments = new Map();
   registerComparisonFileSystem(context, comparisonScheme, comparisonDocuments);
@@ -379,28 +391,41 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     }
   });
   command('install', async node => {
-    const folder = await project.choose();
-    if (!folder) return;
-    refresh();
-    const root = await fs.realpath(folder.uri.fsPath);
-    const skill = getSkill(await catalog.read(), node.skill.id);
-    const manifest = await readSkill(skill.origin.directory);
-    if (manifest.problem) throw new Error(manifest.problem);
-    const configured = configuredPath(folder);
-    const destination = destinationFor(root, configured, manifest.name);
-    const action = await vscode.window.showInformationMessage(`Install “${node.title}” in ${folder.name}?`, {
-      modal: true, detail: destination,
-    }, 'Install');
-    if (!action) return;
-    try {
-      await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Installing ${node.title}`, cancellable: true },
-        (_, token) => install(catalog, root, configured, skill.id, destination, () => {
-          if (token.isCancellationRequested) throw new vscode.CancellationError();
-        }).catch(error => {
-          if (!(error instanceof vscode.CancellationError)) throw error;
-        }));
-    } finally {
-      refresh();
+    const active = project.active();
+    // A sole remaining root is shown automatically even when the explicit selection is stale.
+    const selected = !project.selected || project.selected === active?.uri.toString() ? active : undefined;
+    const { root: activeRoot } = await resolveWorkspaceRoot(selected);
+    const initial = activeRoot ? { folder: selected, root: activeRoot } : await pickInstallRoot();
+    for (let selection = initial; selection; selection = await pickInstallRoot()) {
+      const { folder, root } = selection;
+      const skill = getSkill(await catalog.read(), node.skill.id);
+      const manifest = await readSkill(skill.origin.directory);
+      if (manifest.problem) throw new Error(manifest.problem);
+      const target = project.target(folder);
+      const destination = destinationFor(root, target.directory, manifest.name);
+      const action = await vscode.window.showInformationMessage(`Install “${node.title}” in ${folder.name}?`, {
+        modal: true, detail: `Project root: ${root}\nDestination (${target.label}): ${destination}`,
+      }, 'Install', 'Change Project…');
+      if (action === 'Change Project…') continue;
+      if (action !== 'Install') return;
+
+      const { root: currentRoot } = await resolveWorkspaceRoot(folder);
+      const uri = folder.uri.toString();
+      if (!currentRoot || !samePath(root, currentRoot) || !localRoots().some(candidate => candidate.uri.toString() === uri)) {
+        continue;
+      }
+      project.selected = uri;
+      try {
+        await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Installing ${node.title}`, cancellable: true },
+          (_, token) => install(catalog, root, target.directory, skill.id, destination, () => {
+            if (token.isCancellationRequested) throw new vscode.CancellationError();
+          }).catch(error => {
+            if (!(error instanceof vscode.CancellationError)) throw error;
+          }));
+      } finally {
+        refresh();
+      }
+      return;
     }
   });
   command('withdraw', async node => {
