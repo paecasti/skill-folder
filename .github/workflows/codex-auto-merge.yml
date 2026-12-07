@@ -159,6 +159,38 @@ jobs:
               )
 
 
+          def verified_no_bypasses(ruleset):
+              if "bypass_actors" in ruleset:
+                  return ruleset["bypass_actors"] == []
+              node_id = ruleset.get("node_id")
+              if not isinstance(node_id, str) or not node_id:
+                  return False
+
+              query = """
+              query($id: ID!) {
+                node(id: $id) {
+                  ... on RepositoryRuleset {
+                    id
+                    databaseId
+                    enforcement
+                    bypassActors(first: 1) { totalCount }
+                  }
+                }
+              }
+              """
+              response = gh_json("api", "graphql", "-f", f"query={query}", "-f", f"id={node_id}")
+              if response.get("errors"):
+                  raise RuntimeError("GitHub GraphQL could not verify the ruleset bypass actors")
+              ruleset_node = (response.get("data") or {}).get("node")
+              if (not isinstance(ruleset_node, dict) or ruleset_node.get("id") != node_id
+                      or ruleset_node.get("databaseId") != ruleset["id"]
+                      or ruleset_node.get("enforcement") != "ACTIVE"):
+                  return False
+              bypass_actors = ruleset_node.get("bypassActors")
+              count = bypass_actors.get("totalCount") if isinstance(bypass_actors, dict) else None
+              return type(count) is int and count == 0
+
+
           def require_approval_ruleset():
               rules = paginated(f"{repo_api}/rules/branches/main?per_page=100")
               if any(rule["type"] == "merge_queue" for rule in rules):
@@ -169,13 +201,14 @@ jobs:
                   if type(ruleset_id) is not int or ruleset_id <= 0:
                       raise ValueError("Invalid GitHub ruleset ID")
                   ruleset = gh_json("api", f"{repo_api}/rulesets/{ruleset_id}?includes_parents=true")
-                  # GitHub can omit bypass_actors for this token. Require an explicit empty list.
                   if (ruleset["id"] == ruleset_id and ruleset["target"] == "branch"
-                          and ruleset["enforcement"] == "active" and ruleset.get("bypass_actors") == []
-                          and any(map(requires_codex_approval, ruleset["rules"]))):
+                          and ruleset["enforcement"] == "active"
+                          and any(map(requires_codex_approval, ruleset["rules"]))
+                          and verified_no_bypasses(ruleset)):
                       return
               raise RuntimeError(
-                  "Cannot verify an active main ruleset requiring GitHub Actions codex-approval with no bypass"
+                  "Cannot verify an active main ruleset requiring GitHub Actions codex-approval with no bypass. "
+                  "GitHub must report an empty bypass list or a zero bypass actor count for that ruleset."
               )
 
 
