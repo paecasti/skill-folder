@@ -2,8 +2,10 @@ name: Codex Auto Merge
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
+  issue_comment:
+    types: [created, edited, deleted]
 
 permissions:
   contents: write
@@ -11,15 +13,18 @@ permissions:
   issues: read
   statuses: write
 
-concurrency:
-  group: codex-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   codex-review:
-    if: |
-      !github.event.pull_request.draft &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+        github.event.pull_request.head.repo.full_name == github.repository) ||
+      (github.event_name == 'issue_comment' && github.event.issue.pull_request &&
+        github.event.comment.user.login == 'chatgpt-codex-connector[bot]' &&
+        github.event.comment.user.id == 199175422 &&
+        contains(github.event.comment.body, '<!-- codex-pull-request-review-summary -->'))
+    concurrency:
+      group: codex-${{ github.event.pull_request.number || github.event.issue.number }}
+      cancel-in-progress: true
 
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -29,47 +34,162 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+          EVENT_SHA: ${{ github.event.pull_request.head.sha }}
 
         run: |
-          set -euo pipefail
-          START=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          python3 - <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          import time
 
-          for i in $(seq 1 30); do
-            CURRENT=$(gh api "repos/$REPO/pulls/$PR" \
-              --jq '.head.sha')
+          repo = os.environ["REPO"]
+          number = os.environ["PR"]
+          event_sha = os.environ["EVENT_SHA"]
+          repo_api = f"repos/{repo}"
+          issue_api = f"{repo_api}/issues/{number}"
+          pr_args = [number, "--repo", repo]
+          summary_marker = "<!-- codex-pull-request-review-summary -->"
+          state_marker = "codex-review-state:v1"
+          context = "codex-approval"
 
-            if [[ "$CURRENT" != "$SHA" ]]; then
-              exit 1
-            fi
 
-            REACTIONS=$(gh api --paginate \
-              "repos/$REPO/issues/$PR/reactions?per_page=100")
+          def gh_json(*args):
+              return json.loads(subprocess.check_output(["gh", *args], timeout=60))
 
-            if echo "$REACTIONS" | jq -es \
-              --arg start "$START" \
-              'any(.[][];
-                .user.login == "chatgpt-codex-connector[bot]" and
-                .content == "+1" and
-                .created_at > $start)' > /dev/null; then
 
-              gh api --method POST "repos/$REPO/statuses/$SHA" \
-                -f state=success \
-                -f context=codex-approval \
-                -f description="Codex thumbs-up detected"
+          def paginated(endpoint):
+              pages = gh_json("api", "--paginate", "--slurp", endpoint)
+              if not isinstance(pages, list) or not all(isinstance(page, list) for page in pages):
+                  raise ValueError("Unexpected response from a paginated GitHub endpoint")
+              return [item for page in pages for item in page]
 
-              gh pr merge "$PR" \
-                --repo "$REPO" \
-                --auto \
-                --squash \
-                --match-head-commit "$SHA"
 
-              exit 0
-            fi
+          def is_codex(user):
+              return (isinstance(user, dict)
+                      and user.get("login") == "chatgpt-codex-connector[bot]"
+                      and user.get("id") == 199175422)
 
-            sleep 30
-          done
 
-          echo "No fresh Codex approval detected"
-          exit 1
+          def unique_keys(pairs):
+              data = dict(pairs)
+              if len(data) != len(pairs):
+                  raise ValueError("Duplicate keys in Codex review state")
+              return data
+
+
+          def approved(sha):
+              summaries = [comment["body"] for comment in paginated(f"{issue_api}/comments?per_page=100")
+                           if is_codex(comment["user"]) and summary_marker in comment["body"]]
+              if not summaries:
+                  return False
+              if len(summaries) != 1 or summaries[0].count(state_marker) != 1:
+                  raise ValueError("Ambiguous Codex Review Summary")
+              hidden_state = re.search(r"<!-- codex-review-state:v1\s+(.*?)\s*-->", summaries[0], re.DOTALL)
+              if hidden_state is None:
+                  raise ValueError("Invalid Codex review state marker")
+              state = json.loads(hidden_state.group(1), object_pairs_hook=unique_keys)
+              code_review = state["code_review"]
+              security_review = state["security_review"]
+              no_security_review = security_review == dict.fromkeys(
+                  ("commit_sha", "status", "has_any_findings", "has_unresolved_findings"))
+              if not clean_review(code_review, sha):
+                  return False
+              if not no_security_review and not clean_review(security_review, sha):
+                  return False
+              return any(is_codex(reaction["user"]) and reaction["content"] == "+1"
+                         for reaction in paginated(f"{issue_api}/reactions?per_page=100"))
+
+
+          def clean_review(review, sha):
+              return (review["commit_sha"] == sha and review["status"] == "completed"
+                      and review["has_any_findings"] is False
+                      and review["has_unresolved_findings"] is False)
+
+
+          def pull_request():
+              return gh_json("pr", "view", *pr_args, "--json",
+                             "autoMergeRequest,baseRefName,headRefOid,isCrossRepository,isDraft,mergeStateStatus,state")
+
+
+          def in_scope(pr):
+              return pr["baseRefName"] == "main" and pr["isCrossRepository"] is False and pr["state"] == "OPEN"
+
+
+          def disable_auto_merge(pr):
+              if in_scope(pr) and pr["autoMergeRequest"] is not None:
+                  subprocess.run(["gh", "pr", "merge", *pr_args, "--disable-auto"], check=True, timeout=60)
+                  pr = pull_request()
+                  if pr["autoMergeRequest"] is not None:
+                      raise RuntimeError("GitHub auto-merge is still enabled")
+              return pr
+
+
+          def assert_current(pr, sha):
+              if not in_scope(pr) or pr["isDraft"] is not False or pr["headRefOid"] != sha:
+                  raise RuntimeError("Pull request HEAD or eligibility changed")
+
+
+          def set_status(sha, state, description):
+              gh_json("api", "--method", "POST", f"{repo_api}/statuses/{sha}",
+                      "-f", f"context={context}", "-f", f"state={state}", "-f", f"description={description}")
+
+
+          def require_approval_ruleset():
+              rules = paginated(f"{repo_api}/rules/branches/main?per_page=100")
+              if not any(check["context"] == context for rule in rules if rule["type"] == "required_status_checks"
+                         for check in rule["parameters"]["required_status_checks"]):
+                  raise RuntimeError("An active ruleset on main must require codex-approval")
+
+
+          def run():
+              pr = pull_request()
+              if not in_scope(pr):
+                  return
+              pr = disable_auto_merge(pr)
+              sha = pr["headRefOid"]
+              if re.fullmatch(r"[0-9a-f]{40}", sha) is None:
+                  raise ValueError("Invalid pull request HEAD SHA")
+              if event_sha and sha != event_sha:
+                  raise RuntimeError("Pull request event refers to an outdated HEAD")
+
+              set_status(sha, "pending", "Waiting for Codex review of this commit")
+              if pr["isDraft"] is True:
+                  return
+              try:
+                  assert_current(pr, sha)
+                  require_approval_ruleset()
+                  status = "pending"
+                  for attempt in range(30):
+                      assert_current(disable_auto_merge(pull_request()), sha)
+                      if approved(sha):
+                          current = disable_auto_merge(pull_request())
+                          assert_current(current, sha)
+                          if status != "success":
+                              set_status(sha, "success", "Codex found no issues on this commit")
+                              status = "success"
+                              current = disable_auto_merge(pull_request())
+                              assert_current(current, sha)
+                          if current["mergeStateStatus"] in {"CLEAN", "HAS_HOOKS"}:
+                              require_approval_ruleset()
+                              # The merge API checks the SHA atomically and applies branch rules.
+                              result = gh_json("api", "--method", "PUT", f"{repo_api}/pulls/{number}/merge",
+                                               "-f", f"sha={sha}", "-f", "merge_method=squash")
+                              if result["merged"] is not True:
+                                  raise RuntimeError("GitHub did not merge the pull request")
+                              return
+                      elif status != "pending":
+                          set_status(sha, "pending", "Waiting for Codex review of this commit")
+                          status = "pending"
+                      if attempt < 29:
+                          time.sleep(30)
+                  raise RuntimeError("Codex approval or required merge checks did not complete in time")
+              except Exception:
+                  set_status(sha, "failure", "Codex approval could not be verified or merge was blocked")
+                  raise
+
+
+          run()
+          PY
