@@ -16,7 +16,7 @@ const manifest = '---\nname: review\ndescription: Review forms\n---\nRead the fo
 function blob(file: string, text: string) {
   const bytes = Buffer.from(text);
   const sha = createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
-  return { path: file, mode: '100644', type: 'blob', sha, size: bytes.length };
+  return { path: file, mode: '100644', type: 'blob' as const, sha, size: bytes.length };
 }
 
 test('GitHub import selects a skill, verifies revision files and installs without network', async t => {
@@ -66,6 +66,47 @@ test('GitHub import selects a skill, verifies revision files and installs withou
   const destination = destinationFor(root, defaultSkillsPath, 'review');
   await install(new Catalog(catalog.directory), root, defaultSkillsPath, favorite.id, destination, () => {});
   assert.equal(await fs.readFile(path.join(destination, 'assets', 'resource.txt'), 'utf8'), 'resource');
+});
+
+test('canceling a GitHub import waiting for the catalog lock leaves no entry or files', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-cancel-import-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const catalog = new Catalog(root);
+  const importingCatalog = new Catalog(root);
+  const github = new GitHub(async () => new Response(manifest));
+  const source = { owner: 'example', repo: 'repo', revision, folders: [''], entries: [blob('SKILL.md', manifest)] };
+  const controller = new AbortController();
+
+  let locked!: () => void;
+  let unlock!: () => void;
+  const lockAcquired = new Promise<void>(resolve => { locked = resolve; });
+  const releaseLock = new Promise<void>(resolve => { unlock = resolve; });
+  const blockingUpdate = catalog.update(async () => {
+    locked();
+    await releaseLock;
+  });
+  await Promise.race([lockAcquired, blockingUpdate]);
+
+  let queued!: () => void;
+  const updateStarted = new Promise<void>(resolve => { queued = resolve; });
+  const update = importingCatalog.update.bind(importingCatalog);
+  t.mock.method(importingCatalog, 'update', (...args: Parameters<Catalog['update']>) => {
+    const pending = update(...args);
+    queued();
+    return pending;
+  });
+
+  const importing = github.save(importingCatalog, null, source, '', { name: 'review', description: 'Review forms' }, controller.signal);
+  try {
+    await Promise.race([updateStarted, importing]);
+    controller.abort();
+  } finally {
+    unlock();
+    await blockingUpdate;
+  }
+  await assert.rejects(importing, { name: 'AbortError' });
+  assert.deepEqual((await catalog.read()).skills, []);
+  assert.deepEqual(await fs.readdir(path.join(root, 'content')), []);
 });
 
 test('GitHub locators accept only GitHub repository and folder URLs', () => {

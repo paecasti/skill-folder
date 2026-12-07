@@ -16,6 +16,7 @@ export async function addManaged(
   category: string | null,
   metadata: (directory: string) => Omit<Skill, 'id' | 'categories'>,
   prepare: (directory: string) => Promise<void>,
+  signal?: AbortSignal,
 ): Promise<Skill> {
   await fs.mkdir(catalog.directory, { recursive: true });
   const root = await fs.realpath(catalog.directory);
@@ -35,7 +36,7 @@ export async function addManaged(
     await catalog.update(data => {
       if (category) getCategory(data, category);
       data.skills.push(skill);
-    });
+    }, signal);
     return skill;
   } catch (error) {
     // The catalog may have been saved before a later filesystem error was returned.
