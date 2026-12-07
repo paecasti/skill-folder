@@ -5,9 +5,9 @@ const { createHash } = require('node:crypto');
 const { getSkill } = require('./catalog');
 const { chatDisabledSetting, isChatAvailable, openSkillChat } = require('./chat');
 const { compareInstallation, readComparisonDiff } = require('./comparison');
-const { entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
+const { contains, entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
 const { defaultSkillsPath, destinationFor, getVerifiedInstallation, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
-const { readSkill } = require('./manifest');
+const { readSkill, validInstallationName } = require('./manifest');
 
 const stateLabel = {
   installed: 'Installed', occupied: 'Destination occupied', conflict: 'Destination conflict',
@@ -88,6 +88,21 @@ class ProjectView {
     if (selected) return selected;
     const directory = configuredDefaultPath(folder);
     return { label: targetForPath(directory)?.label ?? portablePath(directory), directory };
+  }
+
+  isInTarget(file) {
+    const folder = this.active();
+    if (!folder) return false;
+    let parent;
+    try {
+      parent = skillsDirectory(folder.uri.fsPath, this.target(folder).directory);
+    } catch {
+      return false;
+    }
+    // A save can create an unmanaged folder that occupies an installation destination.
+    if (!contains(parent, file)) return false;
+    const name = path.relative(parent, file).split(path.sep)[0];
+    return validInstallationName(process.platform === 'win32' ? name.toLowerCase() : name);
   }
 
   async chooseTarget() {

@@ -1,6 +1,7 @@
 const vscode = require('vscode');
 const fs = require('node:fs');
 const { Catalog } = require('./catalog');
+const { contains, samePath } = require('./filesystem');
 const { LibraryView, pickDirectory, registerLibrary, rememberSavedSkill } = require('./library');
 const { ProjectView, localRoots, registerProject } = require('./project');
 
@@ -33,9 +34,25 @@ async function activate(context) {
     projectTree,
     project.changed,
     vscode.workspace.onDidChangeWorkspaceFolders(updateProject),
-    vscode.workspace.onDidSaveTextDocument(document => {
-      refresh();
-      void rememberSavedSkill(catalog, document).catch(error => console.error('PluginSkills:', error));
+    vscode.workspace.onDidSaveTextDocument(async ({ uri }) => {
+      if (uri.scheme !== 'file') return;
+      try {
+        const data = await catalog.read();
+        const isTracked = file => data.skills.some(skill => contains(skill.origin.directory, file)) ||
+          (data.installations ?? []).some(record => contains(record.destination, file));
+        // Source and installation paths are stored resolved, but editors can open them via links.
+        let file = uri.fsPath;
+        if (!isTracked(file)) {
+          const resolved = await fs.promises.realpath(file).catch(() => undefined);
+          const alias = resolved && !samePath(file, resolved) ? resolved : undefined;
+          if (!project.isInTarget(file) && !(alias && (isTracked(alias) || project.isInTarget(alias)))) return;
+          file = resolved ?? file;
+        }
+        refresh();
+        await rememberSavedSkill(catalog, data, file);
+      } catch (error) {
+        console.error('PluginSkills:', error);
+      }
     }),
     vscode.extensions.onDidChange(() => { void controls.updateChatAvailability(); }),
     vscode.window.onDidChangeWindowState(state => {
