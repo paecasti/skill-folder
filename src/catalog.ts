@@ -151,6 +151,18 @@ export function classify(
   skill.categories = categories;
 }
 
+export function replaceMemberships(data: CatalogData, id: string, categories: string[], expected: string[]): void {
+  const skill = getSkill(data, id);
+  const selected = new Set(categories);
+  if (skill.categories.length === selected.size && skill.categories.every(category => selected.has(category))) return;
+  const previous = new Set(expected);
+  if (skill.categories.length !== previous.size || skill.categories.some(category => !previous.has(category))) {
+    throw new Error('Folder memberships changed. Reopen Edit Folder Memberships and try again.');
+  }
+  for (const category of selected) getCategory(data, category);
+  skill.categories = [...selected];
+}
+
 export function categoryPath(data: CatalogData, id: string | null): string {
   const names: string[] = [];
   for (let current = id; current !== null;) {

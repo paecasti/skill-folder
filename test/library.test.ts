@@ -3,7 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import { Catalog, CatalogData, classify, removeCategory, saveCategory } from '../src/catalog';
+import { Catalog, CatalogData, classify, removeCategory, replaceMemberships, saveCategory } from '../src/catalog';
 import { parseManifest } from '../src/manifest';
 
 test('catalog changes from two windows survive and share one skill across categories', async t => {
@@ -48,6 +48,33 @@ test('canceling a catalog update after writing the temporary file preserves the 
   }, controller.signal), { name: 'AbortError' });
   assert.deepEqual(await catalog.read(), before);
   assert.deepEqual(await fs.readdir(root), ['catalog.json']);
+});
+
+test('a folder membership edit keeps concurrent changes and rejects removed destinations', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-membership-conflict-'));
+  t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const first = new Catalog(root);
+  const second = new Catalog(root);
+  await first.update(data => {
+    for (const id of ['original', 'added', 'removed']) saveCategory(data, { id, name: id, parent: null });
+    data.skills.push({ id: 'skill', origin: { kind: 'linked', directory: root }, categories: ['original'] });
+  });
+
+  const { categories: initial } = (await first.read()).skills[0];
+  await second.update(data => {
+    classify(data, 'skill', 'added');
+    removeCategory(data, 'removed');
+    data.skills[0].privateNote = 'Edited in the other window';
+  });
+  const concurrent = await second.read();
+  await assert.rejects(first.update(data => replaceMemberships(data, 'skill', [], initial)), /memberships changed/);
+  const { categories: current } = concurrent.skills[0];
+  await assert.rejects(first.update(data => replaceMemberships(data, 'skill', ['removed'], current)), /no longer in the library/);
+  assert.deepEqual(await first.read(), concurrent);
+
+  await first.update(data => replaceMemberships(data, 'skill', ['added'], current));
+  await first.update(data => replaceMemberships(data, 'skill', ['added'], current));
+  assert.deepEqual((await second.read()).skills, [{ ...concurrent.skills[0], categories: ['added'] }]);
 });
 
 test('category moves reject descendants', () => {

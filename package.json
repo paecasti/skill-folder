@@ -160,6 +160,11 @@
         "category": "PluginSkills"
       },
       {
+        "command": "pluginSkills.editMemberships",
+        "title": "Edit Folder Memberships…",
+        "category": "PluginSkills"
+      },
+      {
         "command": "pluginSkills.addMembership",
         "title": "Also Add to…",
         "category": "PluginSkills"
@@ -320,6 +325,11 @@
           "group": "1_edit@4"
         },
         {
+          "command": "pluginSkills.editMemberships",
+          "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
+          "group": "2_classify@0"
+        },
+        {
           "command": "pluginSkills.addMembership",
           "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_/",
           "group": "2_classify@1"
@@ -430,6 +440,10 @@
         },
         {
           "command": "pluginSkills.renameSkill",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.editMemberships",
           "when": "false"
         },
         {

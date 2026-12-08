@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
-const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, saveCategory } = require('./catalog');
+const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, replaceMemberships, saveCategory } = require('./catalog');
 const { readSkill, skillTitle } = require('./manifest');
 const { createDraft, deleteFavorite } = require('./managed');
 const { ExistingGitHubImport, findGitHubImport, GitHub } = require('./github');
@@ -99,10 +99,12 @@ async function pickDirectory(label) {
   return fs.realpath(uri.fsPath);
 }
 
+function categoryChoices(data, ids) {
+  return ids.map(id => ({ label: categoryPath(data, id), id })).sort((a, b) => compare(a.label, b.label));
+}
+
 async function pickCategory(data, { exclude = new Set(), root = false, placeHolder } = {}) {
-  const items = data.categories.filter(category => !exclude.has(category.id)).map(category => ({
-    label: categoryPath(data, category.id), id: category.id,
-  })).sort((a, b) => compare(a.label, b.label));
+  const items = categoryChoices(data, data.categories.map(category => category.id).filter(id => !exclude.has(id)));
   if (root) items.unshift({ label: 'Library Root', id: null });
   if (!items.length) {
     await vscode.window.showInformationMessage('There are no other folders available in the library.');
@@ -298,17 +300,25 @@ function registerLibrary(context, catalog, library, view, refresh) {
     refresh();
   });
   command('details', async node => {
+    const data = await catalog.read();
+    const skill = getSkill(data, node.skill.id);
     const choices = [];
     if (!node.manifest.unavailable) choices.push({ label: 'Edit', id: 'edit' }, { label: 'Show Skill Folder', id: 'reveal' });
     else if (node.skill.origin.kind === 'linked') choices.push({ label: 'Relink Folder', id: 'relink' });
     choices.push({ label: 'Edit Private Note', id: 'editPrivateNote' });
     if (!node.manifest.problem && node.installation.state === 'available') choices.push({ label: 'Install', id: 'install' });
     if (['installed', 'modified', 'updated'].includes(node.installation.state)) choices.push({ label: 'Remove from Project', id: 'withdraw' });
+    choices.push({ label: 'Edit Folder Memberships…', id: 'editMemberships' });
     const detail = [node.manifest.description, originDetails(node.skill.origin), node.manifest.name || node.skill.installationName,
       stateLabel[node.installation.state], node.installation.destination, node.manifest.problem,
-      node.skill.privateNote && `Private note: ${node.skill.privateNote}`].filter(Boolean).join(' · ');
-    const choice = await vscode.window.showQuickPick(choices.map(item => ({ ...item, detail })), { title: node.title });
-    if (choice) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
+      skill.privateNote && `Private note: ${skill.privateNote}`].filter(Boolean).join(' · ');
+    const folders = categoryChoices(data, skill.categories);
+    const choice = await vscode.window.showQuickPick([
+      ...choices.map(item => ({ ...item, detail })),
+      { label: 'Folder Memberships', kind: vscode.QuickPickItemKind.Separator },
+      ...(folders.length ? folders : [{ label: 'Library Root' }]).map(({ label }) => ({ label, id: 'editMemberships' })),
+    ], { title: node.title });
+    if (choice?.id) await vscode.commands.executeCommand(`pluginSkills.${choice.id}`, node);
   });
   command('reveal', async node => {
     const skill = getSkill(await catalog.read(), node.skill.id);
@@ -344,6 +354,25 @@ function registerLibrary(context, catalog, library, view, refresh) {
       if (note) current.privateNote = note;
       else delete current.privateNote;
     });
+    refresh();
+  });
+  command('editMemberships', async node => {
+    const data = await catalog.read();
+    const skill = getSkill(data, node.skill.id);
+    if (!data.categories.length) {
+      await vscode.window.showInformationMessage('Create a folder in My Library to change folder memberships.');
+      return;
+    }
+    const items = categoryChoices(data, data.categories.map(category => category.id)).map(item => ({
+      ...item, picked: skill.categories.includes(item.id),
+    }));
+    const selected = await vscode.window.showQuickPick(items, {
+      title: 'Edit Folder Memberships',
+      placeHolder: 'Select folders. Clear all selections for Library Root.',
+      canPickMany: true,
+    });
+    if (selected === undefined) return;
+    await catalog.update(current => replaceMemberships(current, skill.id, selected.map(item => item.id), skill.categories));
     refresh();
   });
   for (const [id, moving] of [['addMembership', false], ['moveMembership', true]]) {
