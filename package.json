@@ -214,6 +214,11 @@
         "category": "PluginSkills"
       },
       {
+        "command": "pluginSkills.saveAsNewFavorite",
+        "title": "Save as New Favorite",
+        "category": "PluginSkills"
+      },
+      {
         "command": "pluginSkills.openInChat",
         "title": "Open in Chat",
         "category": "PluginSkills",
@@ -400,6 +405,11 @@
           "group": "2_compare"
         },
         {
+          "command": "pluginSkills.saveAsNewFavorite",
+          "when": "view == pluginSkills.project && viewItem =~ /^pluginSkillsProject_(installed|modified|updated)$/",
+          "group": "2_compare@1"
+        },
+        {
           "command": "pluginSkills.reveal",
           "when": "view == pluginSkills.library && viewItem =~ /^pluginSkillsFavorite_(ready|draft)_/",
           "group": "1_edit@3"
@@ -472,6 +482,10 @@
         },
         {
           "command": "pluginSkills.compareInstallation",
+          "when": "false"
+        },
+        {
+          "command": "pluginSkills.saveAsNewFavorite",
           "when": "false"
         },
         {

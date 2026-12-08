@@ -5,7 +5,7 @@ const { createHash } = require('node:crypto');
 const { chatDisabledSetting, isChatAvailable, openSkillChat } = require('./chat');
 const { compareInstallation, readComparisonDiff } = require('./comparison');
 const { contains, entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
-const { defaultSkillsPath, destinationFor, getVerifiedInstallation, inspect, install, previewInstallation, reconcile, skillsDirectory, withdraw } = require('./installations');
+const { defaultSkillsPath, destinationFor, getVerifiedInstallation, inspect, install, previewInstallation, reconcile, saveInstallationAsFavorite, skillsDirectory, withdraw } = require('./installations');
 const { validInstallationName } = require('./manifest');
 
 const stateLabel = {
@@ -266,7 +266,7 @@ function registerComparisonFileSystem(context, scheme, documents) {
   }, { isCaseSensitive: true, isReadonly: true }));
 }
 
-function registerProject(context, catalog, project, tree, command, refresh, pickDirectory) {
+function registerProject(context, catalog, project, tree, command, refresh, pickDirectory, pickCategory) {
   let lastChatOpen;
   let chatAvailabilityRequest = 0;
   const comparisonScheme = 'pluginskills-comparison';
@@ -379,6 +379,30 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
   command('openInstalledSkill', openInstalledSkill);
   command('revealInstalledSkill', async node => {
     await vscode.commands.executeCommand('revealFileInOS', await verifiedInstalledSkillFile(node));
+  });
+  command('saveAsNewFavorite', async node => {
+    const selected = await selectedInstallation(node);
+    const data = await catalog.read();
+    await getVerifiedInstallation(data, selected);
+    const target = await pickCategory(data, { root: true, placeHolder: 'Choose a folder for the new favorite' });
+    if (!target) return;
+    await selectedInstallation(node);
+    const saved = await vscode.window.withProgress({
+      location: vscode.ProgressLocation.Notification, title: `Saving ${selected.title} as a new favorite`, cancellable: true,
+    }, async (_, token) => {
+      const controller = new AbortController();
+      const cancel = () => controller.abort(new vscode.CancellationError());
+      const subscription = token.onCancellationRequested(cancel);
+      try {
+        if (token.isCancellationRequested) cancel();
+        return await saveInstallationAsFavorite(catalog, selected, target.id, controller.signal);
+      } catch (error) {
+        if (!(error instanceof vscode.CancellationError)) throw error;
+      } finally {
+        subscription.dispose();
+      }
+    });
+    if (saved) refresh();
   });
   command('openInChat', async node => {
     const selected = await selectedInstallation(node);

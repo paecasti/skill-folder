@@ -14,10 +14,10 @@ export function draftName(title: string): string {
 export async function addManaged(
   catalog: Catalog,
   category: string | null,
-  metadata: (directory: string) => Omit<Skill, 'id' | 'categories'>,
+  metadata: (directory: string) => Omit<Skill, 'id' | 'categories'> | Promise<Omit<Skill, 'id' | 'categories'>>,
   prepare: (directory: string) => Promise<void>,
   signal?: AbortSignal,
-  validate?: (data: CatalogData) => void,
+  validate?: (data: CatalogData) => void | Promise<void>,
 ): Promise<Skill> {
   await fs.mkdir(catalog.directory, { recursive: true });
   const root = await fs.realpath(catalog.directory);
@@ -31,11 +31,11 @@ export async function addManaged(
     await fs.rmdir(directory);
     throw new Error('Could not verify the folder allocated to this skill.');
   }
-  const skill: Skill = { id, ...metadata(directory), categories: category ? [category] : [] };
   try {
     await prepare(directory);
-    await catalog.update(data => {
-      validate?.(data);
+    const skill: Skill = { id, ...await metadata(directory), categories: category ? [category] : [] };
+    await catalog.update(async data => {
+      await validate?.(data);
       if (category) getCategory(data, category);
       data.skills.push(skill);
     }, signal);

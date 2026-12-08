@@ -423,4 +423,4 @@ async function rememberSavedSkill(catalog, data, file) {
   });
 }
 
-module.exports = { LibraryView, pickDirectory, registerLibrary, rememberSavedSkill };
+module.exports = { LibraryView, pickCategory, pickDirectory, registerLibrary, rememberSavedSkill };

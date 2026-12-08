@@ -2,7 +2,7 @@ const vscode = require('vscode');
 const fs = require('node:fs');
 const { Catalog } = require('./catalog');
 const { contains, samePath } = require('./filesystem');
-const { LibraryView, pickDirectory, registerLibrary, rememberSavedSkill } = require('./library');
+const { LibraryView, pickCategory, pickDirectory, registerLibrary, rememberSavedSkill } = require('./library');
 const { ProjectView, localRoots, registerProject } = require('./project');
 
 async function activate(context) {
@@ -18,7 +18,7 @@ async function activate(context) {
     void controls.updateContext();
   };
   const command = registerLibrary(context, catalog, library, libraryTree, refresh);
-  const controls = registerProject(context, catalog, project, projectTree, command, refresh, pickDirectory);
+  const controls = registerProject(context, catalog, project, projectTree, command, refresh, pickDirectory, pickCategory);
   const updateProject = async () => {
     await vscode.commands.executeCommand('setContext', 'pluginSkills.hasProject', localRoots().length > 0);
     refresh();

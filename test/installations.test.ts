@@ -8,7 +8,7 @@ import { Catalog, Installation } from '../src/catalog';
 import { openSkillChat } from '../src/chat';
 import { compareInstallation, readComparisonDiff } from '../src/comparison';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
-import { destinationFor, inspect, install, previewInstallation, reconcile, withdraw } from '../src/installations';
+import { destinationFor, inspect, install, previewInstallation, reconcile, saveInstallationAsFavorite, withdraw } from '../src/installations';
 import { createDraft, deleteFavorite } from '../src/managed';
 import { readSkill } from '../src/manifest';
 
@@ -45,6 +45,49 @@ async function fixture(t: TestContext) {
   const destination = destinationFor(root, defaultPath, 'review');
   return { base, source, root, second, catalog, skill, destination };
 }
+
+test('saving an installation cleans up on cancellation and rejects links and replaced copies', async t => {
+  const { base, source, root, catalog, skill, destination } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const before = await catalog.read();
+  const [record] = before.installations!;
+  const content = path.join(catalog.directory, 'content');
+  const cancel = new AbortController();
+  const update = catalog.update;
+  const intercepted = t.mock.method(catalog, 'update', (...args: Parameters<Catalog['update']>) => {
+    cancel.abort(new Error('Cancelled before commit'));
+    return update.apply(catalog, args);
+  });
+  await assert.rejects(saveInstallationAsFavorite(catalog, record, null, cancel.signal), /Cancelled before commit/);
+  intercepted.mock.restore();
+  assert.deepEqual(await fs.readdir(content), []);
+
+  const link = path.join(destination, 'z-linked-resource');
+  await fs.symlink(source, link, process.platform === 'win32' ? 'junction' : 'dir');
+  await assert.rejects(saveInstallationAsFavorite(catalog, record, null), /link or an unsupported file/);
+  assert.deepEqual(await fs.readdir(content), []);
+  await fs.unlink(link);
+  await fs.rename(destination, path.join(base, 'original-installation'));
+  await fs.cp(source, destination, { recursive: true });
+  await assert.rejects(saveInstallationAsFavorite(catalog, record, null), /Could not verify the selected installation/);
+  assert.deepEqual(await fs.readdir(content), []);
+  assert.deepEqual(await catalog.read(), before);
+  assert.equal(await fingerprint(destination), record.fingerprint);
+});
+
+test('an installation whose original favorite is gone can be saved as a draft at Library Root', async t => {
+  const { root, catalog, skill, destination } = await fixture(t);
+  await install(catalog, root, defaultPath, skill.id, destination, check);
+  const [record] = (await catalog.read()).installations!;
+  await deleteFavorite(catalog, skill);
+  await fs.writeFile(path.join(destination, 'SKILL.md'), 'An unfinished local edit.');
+  const saved = await saveInstallationAsFavorite(catalog, record, null);
+  assert.deepEqual(saved.categories, []);
+  assert.equal(saved.installationName, undefined);
+  assert.equal(await fingerprint(saved.origin.directory), await fingerprint(destination));
+  assert.match((await readSkill(saved.origin.directory)).problem!, /missing its YAML front matter/);
+  assert.deepEqual((await catalog.read()).installations, [record]);
+});
 
 async function interruptWithdrawal(catalog: Catalog, record: Installation) {
   const directory = await fs.mkdtemp(path.join(record.root, '.pluginskills-'));

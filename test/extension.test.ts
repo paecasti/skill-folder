@@ -198,8 +198,8 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   await libraryRenders.at(-1);
 });
 
-type Choice = { label: string; detail?: string; picked?: boolean; kind?: number };
-type Choose = (items: Choice[], options: { title?: string; canPickMany?: boolean }) => Choice | Choice[] | undefined;
+type Choice = { label: string; id?: string | null; detail?: string; picked?: boolean; kind?: number };
+type Choose = (items: Choice[], options: { title?: string; placeHolder?: string; canPickMany?: boolean }) => Choice | Choice[] | undefined;
 
 async function activateLibraryForTest(t: TestContext, catalog: Catalog, project: string) {
   type Run = (...args: unknown[]) => Promise<void>;
@@ -210,7 +210,7 @@ async function activateLibraryForTest(t: TestContext, catalog: Catalog, project:
   const inputs: { value: string; answer?: string }[] = [];
   const picks: Choose[] = [];
   const disposable = { dispose() {} };
-  const views: { library?: TreeProvider } = {};
+  const views: { library?: TreeProvider; project?: TreeProvider } = {};
   await activateForTest(t, {
     version: '1.95.0',
     EventEmitter: class { event() {} fire() {} },
@@ -235,6 +235,7 @@ async function activateLibraryForTest(t: TestContext, catalog: Catalog, project:
     window: {
       createTreeView(id: string, { treeDataProvider }: { treeDataProvider: TreeProvider }) {
         if (id === 'pluginSkills.library') views.library = treeDataProvider;
+        if (id === 'pluginSkills.project') views.project = treeDataProvider;
         return { dispose() {} };
       },
       onDidChangeWindowState: () => disposable,
@@ -251,19 +252,99 @@ async function activateLibraryForTest(t: TestContext, catalog: Catalog, project:
       },
       showInformationMessage: async () => 'Install',
       withProgress: async (_options: unknown, run: (progress: unknown, token: object) => Promise<void>) =>
-        run(undefined, { isCancellationRequested: false }),
+        run(undefined, { isCancellationRequested: false, onCancellationRequested: () => disposable }),
       showErrorMessage: assert.fail,
     },
   }, catalog);
 
-  const { library } = views;
+  const { library, project: installedView } = views;
   assert.ok(library);
+  assert.ok(installedView);
   async function openDetails(row: unknown) {
     const { command, arguments: args } = library!.getTreeItem(row).command;
     await executeCommand(command, ...args);
   }
-  return { library, executeCommand, inputs, picks, openDetails };
+  return { library, installedView, executeCommand, inputs, picks, openDetails };
 }
+
+test('the project context menu saves the edited installation in the chosen library folder', async t => {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-new-favorite-')));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const source = path.join(base, 'source');
+  const root = path.join(base, 'project');
+  const destination = path.join(root, '.agents', 'skills', 'review');
+  const original = '---\nname: review\ndescription: Original description\n---\nOriginal instructions.\n';
+  const edited = '---\nname: project-review\ndescription: Edited description\n---\nProject-specific instructions.\n';
+  await fs.mkdir(source);
+  await fs.writeFile(path.join(source, 'SKILL.md'), original);
+  await fs.writeFile(path.join(source, 'obsolete.txt'), 'Original resource');
+  await fs.cp(source, destination, { recursive: true });
+  const record = {
+    root, destination, skillId: 'original', title: 'Review',
+    identity: identityOf(await entry(destination))!, fingerprint: await fingerprint(destination),
+  };
+  await fs.writeFile(path.join(destination, 'SKILL.md'), edited);
+  await fs.unlink(path.join(destination, 'obsolete.txt'));
+  await fs.mkdir(path.join(destination, 'references'));
+  const resource = path.join('references', 'fixture.bin');
+  await fs.writeFile(path.join(destination, resource), Buffer.from([0, 255, 128]));
+  const sourceHash = await fingerprint(source);
+  const editedHash = await fingerprint(destination);
+  const catalog = new Catalog(path.join(base, 'catalog'));
+  const favorite = { id: 'original', title: 'Review', origin: { kind: 'linked' as const, directory: source },
+    categories: [], privateNote: 'Original private note' };
+  await catalog.update(data => {
+    data.categories = [{ id: 'parent', name: 'Work', parent: null }, { id: 'child', name: 'Reviews', parent: 'parent' }];
+    data.installations = [record];
+    data.skills = [favorite];
+  });
+  const { library, installedView, executeCommand, picks } = await activateLibraryForTest(t, catalog, root);
+  const [row] = await installedView.getChildren();
+  assert.equal(row.state, 'modified');
+  const menu = require('../../package.json').contributes.menus['view/item/context'].find(
+    (item: { command: string }) => item.command === 'pluginSkills.saveAsNewFavorite',
+  );
+  assert.ok(menu);
+  const when = /^view == pluginSkills\.project && viewItem =~ \/(.+)\/$/.exec(menu.when);
+  assert.ok(when);
+  const context = new RegExp(when[1]);
+  for (const state of ['installed', 'modified', 'updated']) assert.match(`pluginSkillsProject_${state}`, context);
+  for (const state of ['conflict', 'pending', 'projectUnavailable']) assert.doesNotMatch(`pluginSkillsProject_${state}`, context);
+  const save = () => executeCommand(menu.command, row);
+  const before = await catalog.read();
+  const content = path.join(catalog.directory, 'content');
+  picks.push((items, options) => {
+    assert.equal(options.placeHolder, 'Choose a folder for the new favorite');
+    assert.deepEqual(items.map(item => item.label), ['Library Root', 'Work', 'Work → Reviews']);
+    return undefined;
+  });
+  await save();
+  assert.deepEqual(await catalog.read(), before);
+  await assert.rejects(fs.access(content), { code: 'ENOENT' });
+
+  const parent = (await library.getChildren()).find(node => node.id === 'parent');
+  const [child] = await library.getChildren(parent);
+  assert.deepEqual(await library.getChildren(child), []);
+  picks.push(items => items.find(item => item.id === 'child'));
+  await save();
+  const after = await catalog.read();
+  const [saved] = after.skills.filter(skill => skill.id !== favorite.id);
+  assert.equal(after.skills.length, 2);
+  assert.deepEqual(after.skills[0], favorite);
+  assert.deepEqual(after.installations, before.installations);
+  assert.equal(saved.origin.kind, 'created');
+  assert.equal(saved.origin.directory, path.join(content, saved.id));
+  assert.deepEqual(saved.categories, ['child']);
+  assert.equal(saved.title, 'Review (Project Copy)');
+  assert.equal(saved.privateNote, undefined);
+  assert.equal(saved.installationName, 'project-review');
+  assert.equal(saved.description, 'Edited description');
+  assert.equal(await fingerprint(saved.origin.directory), editedHash);
+  assert.equal(await fingerprint(destination), editedHash);
+  assert.equal(await fingerprint(source), sourceHash);
+  assert.equal((await library.getChildren(child))[0].skill.id, saved.id);
+  assert.equal((await installedView.getChildren())[0].state, 'modified');
+});
 
 test('My Library edits and searches one private note across categories without changing skill files', async t => {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-private-note-')));
