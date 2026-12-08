@@ -198,32 +198,17 @@ test('the save listener skips tree scans for unrelated files and updates both vi
   await libraryRenders.at(-1);
 });
 
-test('My Library edits and searches one private note across categories without changing skill files', async t => {
-  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-private-note-')));
-  t.after(() => fs.rm(base, { recursive: true, force: true }));
-  const source = path.join(base, 'review');
-  const project = path.join(base, 'project');
-  const destination = path.join(project, '.agents', 'skills', 'review');
-  await fs.mkdir(source);
-  await fs.mkdir(project);
-  const manifest = '---\nname: review\ndescription: Read the checklist\n---\nReview the form.\n';
-  await fs.writeFile(path.join(source, 'SKILL.md'), manifest);
-  await fs.writeFile(path.join(source, 'example.txt'), 'Example supporting file.');
-  const original = await fingerprint(source);
-  const catalog = new Catalog(path.join(base, 'catalog'));
-  await catalog.update(data => {
-    data.categories = ['first', 'second', 'unrelated'].map(id => ({ id, name: id, parent: null }));
-    data.skills.push({ id: 'review', origin: { kind: 'linked', directory: source }, categories: ['first', 'second'] });
-    data.skills.push({ id: 'other', origin: { kind: 'linked', directory: path.join(base, 'unavailable') }, categories: ['unrelated'] });
-  });
+type Choice = { label: string; detail?: string; picked?: boolean; kind?: number };
+type Choose = (items: Choice[], options: { title?: string; canPickMany?: boolean }) => Choice | Choice[] | undefined;
 
+async function activateLibraryForTest(t: TestContext, catalog: Catalog, project: string) {
   type Run = (...args: unknown[]) => Promise<void>;
   const commands = new Map<string, Run>();
   const executeCommand = async (id: string, ...args: unknown[]) => {
     if (id !== 'setContext') await commands.get(id)!(...args);
   };
   const inputs: { value: string; answer?: string }[] = [];
-  const picks: { label: string; note?: string }[] = [];
+  const picks: Choose[] = [];
   const disposable = { dispose() {} };
   const views: { library?: TreeProvider } = {};
   await activateForTest(t, {
@@ -231,6 +216,8 @@ test('My Library edits and searches one private note across categories without c
     EventEmitter: class { event() {} fire() {} },
     TreeItem: class { constructor(readonly label: string) {} },
     ThemeIcon: class {},
+    TreeItemCollapsibleState: { Collapsed: 1, Expanded: 2 },
+    QuickPickItemKind: { Separator: -1 },
     ProgressLocation: { Notification: 1 },
     commands: {
       executeCommand, getCommands: async () => [],
@@ -257,13 +244,10 @@ test('My Library edits and searches one private note across categories without c
         assert.equal(value, input.value);
         return input.answer;
       },
-      async showQuickPick(items: { label: string; detail: string }[]) {
+      async showQuickPick(items: Choice[], options: Parameters<Choose>[1]) {
         const pick = picks.shift();
         assert.ok(pick, 'unexpected quick pick');
-        const selected = items.find(item => item.label === pick.label);
-        assert.ok(selected, `missing action: ${pick.label}`);
-        if (pick.note) assert.ok(selected.detail.includes(`Private note: ${pick.note}`));
-        return selected;
+        return pick(items, options);
       },
       showInformationMessage: async () => 'Install',
       withProgress: async (_options: unknown, run: (progress: unknown, token: object) => Promise<void>) =>
@@ -274,22 +258,53 @@ test('My Library edits and searches one private note across categories without c
 
   const { library } = views;
   assert.ok(library);
+  async function openDetails(row: unknown) {
+    const { command, arguments: args } = library!.getTreeItem(row).command;
+    await executeCommand(command, ...args);
+  }
+  return { library, executeCommand, inputs, picks, openDetails };
+}
+
+test('My Library edits and searches one private note across categories without changing skill files', async t => {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-private-note-')));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const source = path.join(base, 'review');
+  const project = path.join(base, 'project');
+  const destination = path.join(project, '.agents', 'skills', 'review');
+  await fs.mkdir(source);
+  await fs.mkdir(project);
+  const manifest = '---\nname: review\ndescription: Read the checklist\n---\nReview the form.\n';
+  await fs.writeFile(path.join(source, 'SKILL.md'), manifest);
+  await fs.writeFile(path.join(source, 'example.txt'), 'Example supporting file.');
+  const original = await fingerprint(source);
+  const catalog = new Catalog(path.join(base, 'catalog'));
+  await catalog.update(data => {
+    data.categories = ['first', 'second', 'unrelated'].map(id => ({ id, name: id, parent: null }));
+    data.skills.push({ id: 'review', origin: { kind: 'linked', directory: source }, categories: ['first', 'second'] });
+    data.skills.push({ id: 'other', origin: { kind: 'linked', directory: path.join(base, 'unavailable') }, categories: ['unrelated'] });
+  });
+
+  const { library, executeCommand, inputs, picks, openDetails } = await activateLibraryForTest(t, catalog, project);
   async function row(id: string) {
-    const folder = (await library!.getChildren()).find((node: { id: string }) => node.id === id);
+    const folder = (await library.getChildren()).find((node: { id: string }) => node.id === id);
     assert.ok(folder, `missing folder: ${id}`);
-    const [skill] = await library!.getChildren(folder);
+    const [skill] = await library.getChildren(folder);
     return skill;
   }
-  async function openDetails(id: string, label: string, note?: string) {
-    const { command, arguments: args } = library!.getTreeItem(await row(id)).command;
-    picks.push({ label, note });
-    await executeCommand(command, ...args);
+  async function chooseDetail(id: string, label: string, note?: string) {
+    picks.push(items => {
+      const selected = items.find(item => item.label === label);
+      assert.ok(selected, `missing action: ${label}`);
+      if (note) assert.ok(selected.detail?.includes(`Private note: ${note}`));
+      return selected;
+    });
+    await openDetails(await row(id));
   }
   const note = 'Réserve for fieldwork';
   const query = 'reserve for fieldwork';
   const edit = 'pluginSkills.editPrivateNote';
   inputs.push({ value: '', answer: `  ${note}  ` });
-  await openDetails('first', 'Edit Private Note');
+  await chooseDetail('first', 'Edit Private Note');
   assert.equal((await new Catalog(catalog.directory).read()).skills[0].privateNote, note);
   assert.equal(await fingerprint(source), original);
   assert.deepEqual(await fs.readdir(project), []);
@@ -305,10 +320,10 @@ test('My Library edits and searches one private note across categories without c
 
   const saved = await fs.readFile(catalog.file);
   inputs.push({ value: note });
-  await openDetails('second', 'Edit Private Note', note);
+  await chooseDetail('second', 'Edit Private Note', note);
   assert.deepEqual(await fs.readFile(catalog.file), saved);
 
-  await openDetails('second', 'Install', note);
+  await chooseDetail('second', 'Install', note);
   assert.equal(await fingerprint(destination), original);
   const editedCopy = manifest + '\nA local installation edit.\n';
   await fs.writeFile(path.join(destination, 'SKILL.md'), editedCopy);
@@ -321,7 +336,7 @@ test('My Library edits and searches one private note across categories without c
   await executeCommand('pluginSkills.search');
   assert.equal((await row('first')).skill.privateNote, 'Use for a later audit');
   inputs.push({ value: 'Use for a later audit', answer: '   ' });
-  await openDetails('first', 'Edit Private Note', 'Use for a later audit');
+  await chooseDetail('first', 'Edit Private Note', 'Use for a later audit');
   assert.equal(Object.hasOwn((await catalog.read()).skills[0], 'privateNote'), false);
   assert.deepEqual(await library.getChildren(), [{ kind: 'message' }]);
 
@@ -333,5 +348,86 @@ test('My Library edits and searches one private note across categories without c
   assert.equal(await fingerprint(source), original);
   assert.equal(await fingerprint(destination), installed);
   assert.deepEqual(inputs, []);
+  assert.deepEqual(picks, []);
+});
+
+test('My Library edits all folders from favorite details and preserves the installed skill', async t => {
+  const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-memberships-')));
+  t.after(() => fs.rm(base, { recursive: true, force: true }));
+  const source = path.join(base, 'review');
+  const project = path.join(base, 'project');
+  const destination = path.join(project, '.agents', 'skills', 'review');
+  await fs.mkdir(source);
+  await fs.mkdir(project);
+  await fs.writeFile(path.join(source, 'SKILL.md'), '---\nname: review\ndescription: Review a form\n---\nRead the form.\n');
+  const catalog = new Catalog(path.join(base, 'catalog'));
+  await catalog.update(data => {
+    data.categories = [
+      { id: 'field', name: 'Field', parent: null }, { id: 'field-tools', name: 'Tools', parent: 'field' },
+      { id: 'office', name: 'Office', parent: null }, { id: 'office-tools', name: 'Tools', parent: 'office' },
+      { id: 'archive', name: 'Archive', parent: null },
+    ];
+    data.skills.push({ id: 'review', origin: { kind: 'linked', directory: source }, categories: ['field-tools', 'office-tools'] });
+  });
+  const { library, executeCommand, picks, openDetails } = await activateLibraryForTest(t, catalog, project);
+  async function children(...ids: string[]) {
+    let rows = await library.getChildren();
+    for (const id of ids) {
+      const folder = rows.find(node => node.id === id);
+      assert.ok(folder, `missing folder: ${id}`);
+      rows = await library.getChildren(folder);
+    }
+    return rows;
+  }
+  function details(folders: string[], action = 'Edit Folder Memberships…'): Choose {
+    return items => {
+      const heading = items.findIndex(item => item.kind === -1 && item.label === 'Folder Memberships');
+      assert.ok(heading >= 0);
+      assert.deepEqual(items.slice(heading + 1).map(item => item.label), folders);
+      const selected = items.find(item => item.label === action);
+      assert.ok(selected, `missing action: ${action}`);
+      return selected;
+    };
+  }
+  const existing = ['Field → Tools', 'Office → Tools'];
+  picks.push(details(existing, 'Install'));
+  await openDetails((await children('field', 'field-tools'))[0]);
+  const before = await catalog.read();
+  assert.equal(before.installations?.[0].skillId, 'review');
+  const installed = await fingerprint(destination);
+  const saved = await fs.readFile(catalog.file);
+
+  const picker = (checked: string[], selected?: string[]): Choose => (items, options) => {
+    assert.equal(options.title, 'Edit Folder Memberships');
+    assert.equal(options.canPickMany, true);
+    assert.deepEqual(items.map(item => item.label), ['Archive', 'Field', 'Field → Tools', 'Office', 'Office → Tools']);
+    assert.deepEqual(items.filter(item => item.picked).map(item => item.label), checked);
+    return selected && items.filter(item => selected.includes(item.label));
+  };
+  const fromOffice = (await children('office', 'office-tools'))[0];
+  picks.push(details(existing), picker(existing));
+  await openDetails(fromOffice);
+  assert.deepEqual(await fs.readFile(catalog.file), saved);
+
+  picks.push(picker(existing, ['Archive', 'Office → Tools']));
+  await executeCommand('pluginSkills.editMemberships', fromOffice);
+  assert.deepEqual(await children('field', 'field-tools'), []);
+  for (const rows of [await children('archive'), await children('office', 'office-tools')]) {
+    assert.equal(rows[0].skill.id, 'review');
+    assert.equal(rows[0].installation.state, 'installed');
+  }
+
+  const updated = ['Archive', 'Office → Tools'];
+  picks.push(details(updated, 'Archive'), picker(updated, []));
+  await openDetails((await children('archive'))[0]);
+  assert.deepEqual(await children('archive'), []);
+  assert.deepEqual(await children('office', 'office-tools'), []);
+  const root = (await children()).filter(node => node.kind === 'skill');
+  assert.deepEqual(root.map(node => [node.skill.id, node.installation.state]), [['review', 'installed']]);
+  picks.push(details(['Library Root']), picker([]));
+  await openDetails(root[0]);
+  assert.deepEqual(await catalog.read(), { ...before, skills: [{ ...before.skills[0], categories: [] }] });
+  assert.equal(await fingerprint(source), installed);
+  assert.equal(await fingerprint(destination), installed);
   assert.deepEqual(picks, []);
 });
