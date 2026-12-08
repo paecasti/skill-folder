@@ -5,6 +5,7 @@ import {
   CheckCancelled, checkedDirectory, cleanStaging, contains, entry, fingerprint, identityOf, overlaps, portableSegment,
   publishDirectory, samePath, skillEntries,
 } from './filesystem';
+import { addManaged } from './managed';
 import { readSkill, skillTitle, validInstallationName } from './manifest';
 
 export type InstallationState = 'available' | 'installed' | 'occupied' | 'conflict' | 'modified' | 'updated' | 'pending';
@@ -38,6 +39,35 @@ export async function getVerifiedInstallation(data: CatalogData, selected: Insta
   if (!record) throw new Error('The selected installation is no longer in the project. Refresh and try again.');
   await verifyInstallation(record);
   return record;
+}
+
+export async function saveInstallationAsFavorite(
+  catalog: Catalog, selected: Installation, category: string | null, signal?: AbortSignal,
+): Promise<Skill> {
+  const check = () => signal?.throwIfAborted();
+  check();
+  const record = await getVerifiedInstallation(await catalog.read(), selected);
+  if (overlaps(record.destination, await fs.realpath(catalog.directory))) {
+    throw new Error('The installed copy overlaps with the library storage.');
+  }
+  return addManaged(catalog, category, async directory => {
+    if (!(await entry(path.join(directory, 'SKILL.md')))?.isFile()) {
+      throw new Error('SKILL.md must be a regular file in the selected installation.');
+    }
+    const manifest = await readSkill(directory);
+    return {
+      title: `${record.title} (Project Copy)`, origin: { kind: 'created', directory },
+      manifestTitle: manifest.name, description: manifest.description,
+      installationName: manifest.problem ? undefined : manifest.name,
+    };
+  }, async directory => {
+    check();
+    await verifyInstallation(record);
+    const copied = await fingerprint(record.destination, check, directory);
+    if (await fingerprint(directory, check) !== copied) {
+      throw new Error('The installed copy changed during copying. Try saving again.');
+    }
+  }, signal, async data => { await getVerifiedInstallation(data, record); });
 }
 
 export async function inspect(record: Installation, skill?: Skill): Promise<InstallationState> {
