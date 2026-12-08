@@ -173,7 +173,7 @@ export class GitHub {
 
   async save(
     catalog: Catalog, category: string | null, source: GitHubSource, folder: string, manifest: Manifest, signal?: AbortSignal,
-  ): Promise<Skill> {
+  ) {
     if (!source.folders.includes(folder) || manifest.problem) throw new Error('Select a valid skill.');
     const repository = repositoryUrl(source);
     const requireNewImport = (data: CatalogData) => {

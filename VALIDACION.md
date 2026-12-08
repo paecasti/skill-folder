@@ -49,6 +49,27 @@ code --user-data-dir (Join-Path $pluginTest 'profile') `
 
 The same test accepts a temporary folder or a `.code-workspace` file as an additional argument. It writes `smoke-0.json`, `smoke-1.json`, or `smoke-2.json` inside `.vscode-test`, based on the number of workspace roots.
 
+The library backup round trip runs the contributed commands in two isolated development hosts with scripted picker responses. After building, run the following in PowerShell. Each phase writes its VS Code version to a pass marker in the test folder.
+
+```powershell
+$pluginRoot = (Get-Location).Path
+$trial = Join-Path $pluginRoot ('.vscode-test/backup-' + [guid]::NewGuid())
+$project = Join-Path $trial 'project'
+New-Item -ItemType Directory -Force $project | Out-Null
+$env:PLUGINSKILLS_BACKUP_TEST_ROOT = $trial
+foreach ($phase in 'export', 'restore') {
+  $env:PLUGINSKILLS_BACKUP_TEST_PHASE = $phase
+  code $project --user-data-dir (Join-Path $trial "$phase-profile") `
+    --extensions-dir (Join-Path $trial 'extensions') `
+    --disable-extensions --disable-workspace-trust --disable-telemetry `
+    --extensionDevelopmentPath $pluginRoot `
+    --extensionTestsPath (Join-Path $pluginRoot 'test/vscode-library-backup.js') --wait
+  if ($LASTEXITCODE -ne 0 -or !(Test-Path (Join-Path $trial "$phase-passed.txt"))) {
+    throw "VS Code library backup test failed during $phase."
+  }
+}
+```
+
 **Codex CLI 0.174.0.** The discovery test runs `codex debug prompt-input` in four fresh processes and looks for a unique name in the model inputs. The expected sequence is **absent at first → absent after saving → present after installation → absent after removal**. The client returned an access error at startup in this environment. After building, run `node test/codex-visibility.js` and check `.vscode-test/discovery-result.json`.
 
 Keyboard navigation, switching between two real windows, and the agent's observable catalog remain to be verified before v1 validation is complete.

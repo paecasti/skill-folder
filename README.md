@@ -15,6 +15,10 @@ Press **F5** and open **PluginSkills** in the Activity Bar of the development wi
 
 In **My Library**, choose **Edit Private Note** from a favorite's context menu or details. The same note appears wherever that favorite is filed, and **Search My Library** can find it by the note's text. Clear the field and press Enter to remove the note. Notes stay in the local library catalog.
 
+Use **Export My Library…** in the **My Library** menu or Command Palette to create a local backup folder. Keep the whole folder together. It includes folders, memberships, titles, private notes, drafts, and GitHub imports with their recorded revisions. Linked folders are recorded by path.
+
+In a fresh VS Code profile, use **Restore My Library…** and select the backup folder. Drafts and imports return to the extension's private storage. For linked entries, choose **Relink Folder** and select the original folder or its new location. The backup covers your personal library. Installation records belong to the profile where you installed each skill.
+
 Use **Select Skill Target** in **In This Project** to choose where **Install** copies a skill. OpenAI Codex uses `.agents/skills/`, Claude Code uses `.claude/skills/`, and GitHub Copilot uses `.github/skills/`. The choice is remembered for the selected project root in the current workspace. **Project Default** uses `pluginSkills.installationPath`, which defaults to `.agents/skills/`.
 
 **My Library** shows the installation status for the selected target. **In This Project** lists managed copies across all targets, so you can remove one copy independently. When you remove an edited copy, the extension asks you to back it up and verifies the backup before proceeding. Installing and moving skill folders has been verified on Windows. On Linux, the extension uses GNU `mv`. Support for publishing skill folders on macOS is pending.

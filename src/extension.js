@@ -38,7 +38,7 @@ async function activate(context) {
       if (uri.scheme !== 'file') return;
       try {
         const data = await catalog.read();
-        const isTracked = file => data.skills.some(skill => contains(skill.origin.directory, file)) ||
+        const isTracked = file => data.skills.some(skill => skill.origin.directory && contains(skill.origin.directory, file)) ||
           (data.installations ?? []).some(record => contains(record.destination, file));
         // Source and installation paths are stored resolved, but editors can open them via links.
         let file = uri.fsPath;

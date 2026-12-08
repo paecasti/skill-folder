@@ -194,6 +194,7 @@ test('Add Skill reuses the same GitHub revision and keeps local edits across cat
   categoryChoice = undefined;
   const [favorite] = (await catalog.read()).skills;
   assert.ok(favorite);
+  assert.equal(favorite.origin.kind, 'github');
   assert.deepEqual(favorite.categories, ['first']);
   assert.equal(fileRequests, 3);
   const editedManifest = path.join(favorite.origin.directory, 'SKILL.md');
@@ -245,7 +246,8 @@ test('Add Skill reuses the same GitHub revision and keeps local edits across cat
   assert.equal(original.id, favorite.id);
   assert.notEqual(newer.id, favorite.id);
   assert.deepEqual(newer.categories, ['second']);
-  assert.equal(newer.origin.kind === 'github' && newer.origin.revision, nextRevision);
+  assert.equal(newer.origin.kind, 'github');
+  assert.equal(newer.origin.revision, nextRevision);
   assert.equal(await fs.readFile(path.join(newer.origin.directory, 'resource.txt'), 'utf8'), resource);
   assert.equal(await fs.readFile(editedResource, 'utf8'), 'Local resource');
   assert.deepEqual(errors, []);

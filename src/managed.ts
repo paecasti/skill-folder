@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { Catalog, CatalogData, getCategory, getSkill, Skill } from './catalog';
+import { Catalog, CatalogData, getCategory, getSkill, Skill, SkillOrigin } from './catalog';
 import { checkedDirectory, cleanStaging, entry, identityOf, overlaps, samePath } from './filesystem';
 import { validInstallationName } from './manifest';
 
@@ -11,14 +11,7 @@ export function draftName(title: string): string {
   return validInstallationName(slug) ? slug : 'my-skill';
 }
 
-export async function addManaged(
-  catalog: Catalog,
-  category: string | null,
-  metadata: (directory: string) => Omit<Skill, 'id' | 'categories'> | Promise<Omit<Skill, 'id' | 'categories'>>,
-  prepare: (directory: string) => Promise<void>,
-  signal?: AbortSignal,
-  validate?: (data: CatalogData) => void | Promise<void>,
-): Promise<Skill> {
+export async function allocateManagedDirectory(catalog: Catalog) {
   await fs.mkdir(catalog.directory, { recursive: true });
   const root = await fs.realpath(catalog.directory);
   const parent = path.join(root, 'content');
@@ -31,9 +24,21 @@ export async function addManaged(
     await fs.rmdir(directory);
     throw new Error('Could not verify the folder allocated to this skill.');
   }
+  return { id, directory, cleanup: () => cleanStaging(directory, identity) };
+}
+
+export async function addManaged<Origin extends Extract<SkillOrigin, { kind: 'created' | 'github' }>>(
+  catalog: Catalog,
+  category: string | null,
+  metadata: (directory: string) => Omit<Skill<Origin>, 'id' | 'categories'> | Promise<Omit<Skill<Origin>, 'id' | 'categories'>>,
+  prepare: (directory: string) => Promise<void>,
+  signal?: AbortSignal,
+  validate?: (data: CatalogData) => void | Promise<void>,
+): Promise<Skill<Origin>> {
+  const { id, directory, cleanup } = await allocateManagedDirectory(catalog);
   try {
     await prepare(directory);
-    const skill: Skill = { id, ...await metadata(directory), categories: category ? [category] : [] };
+    const skill: Skill<Origin> = { id, ...await metadata(directory), categories: category ? [category] : [] };
     await catalog.update(async data => {
       await validate?.(data);
       if (category) getCategory(data, category);
@@ -43,12 +48,12 @@ export async function addManaged(
   } catch (error) {
     // The catalog may have been saved before a later filesystem error was returned.
     const committed = await catalog.read().then(data => data.skills.some(item => item.id === id), () => true);
-    if (!committed) await cleanStaging(directory, identity);
+    if (!committed) await cleanup();
     throw error;
   }
 }
 
-export function createDraft(catalog: Catalog, category: string | null, proposedTitle: string): Promise<Skill> {
+export function createDraft(catalog: Catalog, category: string | null, proposedTitle: string) {
   const title = proposedTitle.trim();
   if (!title) throw new Error('Enter a title for the skill.');
   const markdown = `---\nname: ${draftName(title)}\ndescription: ""\n---\n\n<!-- Write instructions for the agent here. -->\n`;
@@ -59,18 +64,20 @@ export function createDraft(catalog: Catalog, category: string | null, proposedT
 export async function deleteFavorite(catalog: Catalog, selected: Skill): Promise<void> {
   await catalog.update(async (data, save) => {
     const skill = getSkill(data, selected.id);
-    if (skill.origin.kind !== selected.origin.kind || !samePath(skill.origin.directory, selected.origin.directory)) {
+    const sameDirectory = skill.origin.directory === null || selected.origin.directory === null
+      ? skill.origin.directory === selected.origin.directory : samePath(skill.origin.directory, selected.origin.directory);
+    if (skill.origin.kind !== selected.origin.kind || !sameDirectory) {
       throw new Error('The source of the library entry changed. Select it again.');
     }
-    const directory = skill.origin.directory;
     if (skill.origin.kind === 'linked') {
       data.skills = data.skills.filter(item => item.id !== skill.id);
       return;
     }
+    const directory = skill.origin.directory;
     const root = await fs.realpath(catalog.directory);
     const parent = path.join(root, 'content');
     if (!samePath(directory, path.join(parent, skill.id))) throw new Error('This folder is outside the managed library storage.');
-    if (data.skills.some(item => item.id !== skill.id && overlaps(item.origin.directory, directory))) {
+    if (data.skills.some(item => item.id !== skill.id && item.origin.directory && overlaps(item.origin.directory, directory))) {
       throw new Error('Another library entry uses this folder. Remove or relink that entry first.');
     }
     await checkedDirectory(root, parent);
