@@ -4,16 +4,18 @@ Organize skills in a personal library and install the ones you need in the selec
 
 ## Install from VSIX
 
-Use desktop VS Code 1.95 or later. Ask the repository maintainer for the packaged `pluginskills-0.1.0.vsix`.
+Use desktop VS Code 1.95 or later. When a release is published, open [GitHub Releases](https://github.com/paecasti/skill-folder/releases), choose a release, and expand **Assets** to download its versioned `pluginskills-VERSION.vsix` file.
+
+If a VSIX is unavailable for download, see [Package a VSIX](#package-a-vsix) to build one locally.
 
 1. Open **Extensions** in the Activity Bar.
 2. In the Extensions view's **More Actions** menu (**…**), choose **Install from VSIX…** and select the file.
 3. Open **PluginSkills** in the Activity Bar, then open a local project folder.
 
-You can also install from a terminal in the folder containing the package.
+You can also install from a terminal in the folder containing the package. Replace `VERSION` with the version in the filename.
 
 ```sh
-code --install-extension pluginskills-0.1.0.vsix
+code --install-extension pluginskills-VERSION.vsix
 ```
 
 Follow the [short walkthrough with screenshots](docs/favorite-walkthrough.md) to file one favorite in two folders, install it in a project, and remove the project copy.
