@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import { Catalog, CatalogData, getSkill, Installation, Skill } from './catalog';
 import {
   CheckCancelled, checkedDirectory, cleanStaging, contains, entry, fingerprint, identityOf, overlaps, portableSegment,
-  publishDirectory, samePath,
+  publishDirectory, samePath, skillEntries,
 } from './filesystem';
 import { readSkill, skillTitle, validInstallationName } from './manifest';
 
@@ -236,8 +236,40 @@ export async function withdraw(catalog: Catalog, selected: Installation, backup?
   });
 }
 
+async function installationSource(catalog: Catalog, skill: Skill, destination: string): Promise<string> {
+  const source = await fs.realpath(skill.origin.directory);
+  if (!samePath(source, skill.origin.directory)) throw new Error('The resolved source path changed. Relink the folder.');
+  if (contains(source, await fs.realpath(catalog.directory))) {
+    throw new Error('The source contains the private library catalog. Choose a separate skill folder.');
+  }
+  if (overlaps(source, destination)) throw new Error('The source and destination overlap.');
+  return source;
+}
+
+async function installationFiles(directory: string, check?: CheckCancelled) {
+  const files: { relative: string; bytes: bigint }[] = [];
+  for await (const item of skillEntries(directory, check)) {
+    if (item.kind === 'f') files.push({ relative: item.relative, bytes: item.bytes });
+  }
+  return files;
+}
+
+export async function previewInstallation(catalog: Catalog, root: string, configured: string, skillId: string) {
+  const skill = getSkill(await catalog.read(), skillId);
+  const manifest = await readSkill(skill.origin.directory);
+  if (manifest.problem) throw new Error(manifest.problem);
+  const destination = destinationFor(root, configured, manifest.name);
+  const source = await installationSource(catalog, skill, destination);
+  const files = await installationFiles(source);
+  const totalBytes = files.reduce((total, file) => total + file.bytes, 0n);
+  return { source, destination, files, totalBytes };
+}
+
+type InstallationPreview = Awaited<ReturnType<typeof previewInstallation>>;
+
 export async function install(
   catalog: Catalog, root: string, configured: string, skillId: string, expected: string, check: CheckCancelled,
+  preview?: InstallationPreview,
 ): Promise<void> {
   await catalog.update(async (data, save) => {
     check();
@@ -250,12 +282,8 @@ export async function install(
     await recoverPending(data, root, destination);
     const parent = path.dirname(destination);
     await checkedDirectory(root, parent);
-    const source = await fs.realpath(skill.origin.directory);
-    if (!samePath(source, skill.origin.directory)) throw new Error('The resolved source path changed. Relink the folder.');
-    if (contains(source, await fs.realpath(catalog.directory))) {
-      throw new Error('The source contains the private library catalog. Choose a separate skill folder.');
-    }
-    if (overlaps(source, destination)) throw new Error('The source and destination overlap.');
+    const source = await installationSource(catalog, skill, destination);
+    if (preview && !samePath(source, preview.source)) throw new Error('The source changed. Start the installation again.');
     if (await entry(destination)) throw new Error(`Destination occupied. ${destination}`);
     const previous = data.installations?.find(record => samePath(record.destination, destination));
     if (previous) removeRecord(data, previous);
@@ -282,6 +310,13 @@ export async function install(
       const stagedManifest = await readSkill(staging);
       if (sourceHash !== record.fingerprint || stagedManifest.problem || stagedManifest.name !== path.basename(destination)) {
         throw new Error('The source changed during copying. Try installing again.');
+      }
+      if (preview) {
+        const staged = await installationFiles(staging, check);
+        if (staged.length !== preview.files.length || staged.some(({ relative, bytes }, index) =>
+          relative !== preview.files[index].relative || bytes !== preview.files[index].bytes)) {
+          throw new Error('The skill files changed after preview. Start the installation again.');
+        }
       }
       await save();
       check();

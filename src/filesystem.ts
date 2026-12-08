@@ -68,7 +68,9 @@ export async function* skillEntries(directory: string, check: CheckCancelled = (
   if (!root?.isDirectory() || root.isSymbolicLink() || !samePath(directory, await fs.realpath(directory))) {
     throw new Error(`The folder is no longer available. ${directory}`);
   }
-  async function* walk(relative: string): AsyncGenerator<{ relative: string; kind: 'd' | 'f' }> {
+  async function* walk(relative: string): AsyncGenerator<
+    { relative: string; kind: 'd' } | { relative: string; kind: 'f'; bytes: bigint }
+  > {
     const base = path.join(directory, relative);
     if (relative && !samePath(base, await fs.realpath(base))) {
       throw new Error(`The skill contains a link or an unsupported file. ${relative}`);
@@ -82,7 +84,7 @@ export async function* skillEntries(directory: string, check: CheckCancelled = (
         yield { relative: key, kind: 'd' };
         yield* walk(key);
       } else if (stat?.isFile() && !stat.isSymbolicLink()) {
-        yield { relative: key, kind: 'f' };
+        yield { relative: key, kind: 'f', bytes: stat.size };
       } else {
         throw new Error(`The skill contains a link or an unsupported file. ${key}`);
       }
