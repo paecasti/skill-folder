@@ -107,6 +107,16 @@
         "icon": "$(clear-all)"
       },
       {
+        "command": "pluginSkills.exportLibrary",
+        "title": "Export My Library…",
+        "category": "PluginSkills"
+      },
+      {
+        "command": "pluginSkills.restoreLibrary",
+        "title": "Restore My Library…",
+        "category": "PluginSkills"
+      },
+      {
         "command": "pluginSkills.refresh",
         "title": "Refresh PluginSkills",
         "category": "PluginSkills",
@@ -276,6 +286,16 @@
           "command": "pluginSkills.clearSearch",
           "when": "view == pluginSkills.library",
           "group": "1_search"
+        },
+        {
+          "command": "pluginSkills.exportLibrary",
+          "when": "view == pluginSkills.library",
+          "group": "2_backup@1"
+        },
+        {
+          "command": "pluginSkills.restoreLibrary",
+          "when": "view == pluginSkills.library",
+          "group": "2_backup@2"
         },
         {
           "command": "pluginSkills.refresh",

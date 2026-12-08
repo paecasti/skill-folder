@@ -33,6 +33,12 @@ export function overlaps(a: string, b: string): boolean {
   return contains(a, b) || contains(b, a);
 }
 
+export function isSkillDiscoveryPath(directory: string): boolean {
+  const components = directory.toLowerCase().split(path.sep);
+  return components.some((name, index) => components[index + 1] === 'skills' &&
+    ['.agents', '.claude', '.codex', '.github', '.cursor', '.copilot'].includes(name));
+}
+
 export function portableSegment(value: string): boolean {
   return !!value && value !== '.' && value !== '..' && !/[<>:"/\\|?*\u0000-\u001f]/u.test(value) &&
     !/[. ]$/u.test(value) && !/^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\.|$)/iu.test(value);

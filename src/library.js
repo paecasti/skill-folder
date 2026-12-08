@@ -3,16 +3,18 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { categoryBranch, categoryPath, classify, getCategory, getSkill, removeCategory, replaceMemberships, saveCategory } = require('./catalog');
-const { readSkill, skillTitle } = require('./manifest');
+const { readLibrarySkill, readSkill, skillTitle } = require('./manifest');
 const { createDraft, deleteFavorite } = require('./managed');
 const { ExistingGitHubImport, findGitHubImport, GitHub } = require('./github');
-const { stateLabel } = require('./project');
+const { exportLibrary, restoreLibrary } = require('./library-backup');
+const { entry, portableSegment } = require('./filesystem');
+const { stateLabel, workspaceSkillPaths } = require('./project');
 
 const compare = (a, b) => a.localeCompare(b, 'es', { sensitivity: 'base' });
 const normalized = value => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLocaleLowerCase('es');
 
 function originDetails(origin) {
-  if (origin.kind !== 'github') return origin.directory;
+  if (origin.kind !== 'github') return origin.directory ?? origin.previousDirectory;
   return `${origin.repository}/tree/${origin.revision}${origin.folder ? `/${origin.folder}` : ''}`;
 }
 
@@ -36,7 +38,7 @@ class LibraryView {
     const folder = this.project.active();
     const projectSnapshot = await this.project.snapshot(data, folder);
     const rows = await Promise.all(data.skills.map(async skill => {
-      let manifest = await readSkill(skill.origin.directory).catch(error => ({
+      let manifest = await readLibrarySkill(skill).catch(error => ({
         name: '', description: '', problem: error.message, unavailable: true,
       }));
       if (manifest.unavailable) manifest = { ...manifest, description: skill.description || '' };
@@ -123,6 +125,23 @@ async function selectLocalSkill(label) {
   return { directory, manifest };
 }
 
+function libraryProgress(title, run) {
+  return vscode.window.withProgress({
+    location: vscode.ProgressLocation.Notification, title, cancellable: true,
+  }, async (_, token) => {
+    const abort = new AbortController();
+    const subscription = token.onCancellationRequested(() => abort.abort());
+    if (token.isCancellationRequested) abort.abort();
+    try {
+      return await run(abort.signal);
+    } catch (error) {
+      if (error.name !== 'AbortError' || !abort.signal.aborted) throw error;
+    } finally {
+      subscription.dispose();
+    }
+  });
+}
+
 function registerLibrary(context, catalog, library, view, refresh) {
   function command(id, run) {
     context.subscriptions.push(vscode.commands.registerCommand(`pluginSkills.${id}`, async (...args) => {
@@ -133,6 +152,38 @@ function registerLibrary(context, catalog, library, view, refresh) {
       }
     }));
   }
+
+  command('exportLibrary', async () => {
+    const parent = await pickDirectory('Choose Library Backup Location');
+    if (!parent) return;
+    const name = await vscode.window.showInputBox({
+      value: 'PluginSkills-library',
+      prompt: 'Name of the new backup folder. The backup includes private notes.',
+      validateInput: async value => {
+        if (!portableSegment(value)) return 'Enter a valid folder name.';
+        if (await entry(path.join(parent, value))) return 'A file or folder with that name already exists.';
+      },
+    });
+    if (!name) return;
+    const excluded = await workspaceSkillPaths();
+    const folder = await libraryProgress('Exporting My Library', signal => exportLibrary(catalog, parent, name, excluded, signal));
+    if (folder) void vscode.window.showInformationMessage('Library backup saved to ' + folder);
+  });
+  command('restoreLibrary', async () => {
+    const directory = await pickDirectory('Choose Library Backup Folder');
+    if (!directory) return;
+    const action = await vscode.window.showInformationMessage('Restore My Library from this backup?', {
+      modal: true,
+      detail: 'Restore writes to a fresh library in this profile. Use Relink Folder to reconnect linked sources after restore.',
+    }, 'Restore Library');
+    if (!action) return;
+    const restored = await libraryProgress('Restoring My Library', signal => restoreLibrary(catalog, directory, signal));
+    if (restored === undefined) return;
+    view.description = undefined;
+    library.query = '';
+    refresh();
+    void vscode.window.showInformationMessage('Library backup restored.');
+  });
 
   command('search', async () => {
     const value = await vscode.window.showInputBox({ prompt: 'Search by title, description, or private note', value: library.query });
@@ -216,21 +267,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
     const url = (await vscode.window.showInputBox({ prompt: 'URL of a public GitHub repository or folder' }))?.trim();
     if (!url) return;
     const github = new GitHub();
-    const progress = (title, run) => vscode.window.withProgress({
-      location: vscode.ProgressLocation.Notification, title, cancellable: true,
-    }, async (_, token) => {
-      const abort = new AbortController();
-      const subscription = token.onCancellationRequested(() => abort.abort());
-      if (token.isCancellationRequested) abort.abort();
-      try {
-        return await run(abort.signal);
-      } catch (error) {
-        if (!abort.signal.aborted) throw error;
-      } finally {
-        subscription.dispose();
-      }
-    });
-    const source = await progress('Searching GitHub for skills', signal => github.scan(url, signal));
+    const source = await libraryProgress('Searching GitHub for skills', signal => github.scan(url, signal));
     if (!source) return;
     const folder = source.folders.length === 1 ? source.folders[0] : (await vscode.window.showQuickPick(source.folders.map(directory => ({
       label: directory || 'Repository root', directory,
@@ -243,7 +280,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
       await offerExistingImport(data, existing, destination);
       return;
     }
-    const manifest = await progress('Reading SKILL.md', signal => github.preview(source, folder, signal));
+    const manifest = await libraryProgress('Reading SKILL.md', signal => github.preview(source, folder, signal));
     if (!manifest) return;
     let category = destination;
     if (!category && data.categories.length) {
@@ -257,7 +294,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
     }, 'Import');
     if (!action) return;
     try {
-      const saved = await progress(`Importing ${manifest.name}`, signal => github.save(catalog, category, source, folder, manifest, signal));
+      const saved = await libraryProgress(`Importing ${manifest.name}`, signal => github.save(catalog, category, source, folder, manifest, signal));
       if (saved) refresh();
     } catch (error) {
       if (!(error instanceof ExistingGitHubImport)) throw error;
@@ -292,7 +329,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
       }
       const skill = getSkill(data, node.skill.id);
       if (skill.origin.kind !== 'linked') throw new Error('Only linked local folders can be relinked.');
-      skill.origin.directory = selected.directory;
+      skill.origin = { kind: 'linked', directory: selected.directory };
       skill.manifestTitle = selected.manifest.name;
       skill.description = selected.manifest.description;
       if (!selected.manifest.problem) skill.installationName ??= selected.manifest.name;
@@ -322,11 +359,12 @@ function registerLibrary(context, catalog, library, view, refresh) {
   });
   command('reveal', async node => {
     const skill = getSkill(await catalog.read(), node.skill.id);
+    if (skill.origin.directory === null) throw new Error('Use Relink Folder to select the local source.');
     await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(path.join(skill.origin.directory, 'SKILL.md')));
   });
   command('edit', async node => {
     const skill = getSkill(await catalog.read(), node.skill.id);
-    const manifest = await readSkill(skill.origin.directory);
+    const manifest = await readLibrarySkill(skill);
     if (manifest.unavailable) throw new Error(manifest.problem);
     const file = path.join(skill.origin.directory, 'SKILL.md');
     const entry = await fs.lstat(file);
@@ -395,7 +433,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
   command('deleteSkill', async node => {
     const skill = getSkill(await catalog.read(), node.skill.id);
     const detail = skill.origin.kind === 'linked'
-      ? `The library entry will be removed. The files at ${skill.origin.directory} will be kept.`
+      ? 'The library entry will be removed. Files in the original folder will be kept.'
       : `This will delete ${skill.origin.directory}, including its supporting files and edits.`;
     const action = await vscode.window.showWarningMessage(`Delete “${node.title}” from the library?`, {
       modal: true, detail,
@@ -410,7 +448,7 @@ function registerLibrary(context, catalog, library, view, refresh) {
 async function rememberSavedSkill(catalog, data, file) {
   if (path.basename(file) !== 'SKILL.md') return;
   const directory = path.dirname(file);
-  const matches = skill => path.relative(skill.origin.directory, directory) === '';
+  const matches = skill => skill.origin.directory && path.relative(skill.origin.directory, directory) === '';
   if (!data.skills.some(matches)) return;
   const manifest = await readSkill(directory);
   if (manifest.unavailable) return;

@@ -56,6 +56,15 @@ export async function readSkill(directory: string): Promise<Manifest & { unavail
   }
 }
 
+export function readLibrarySkill(skill: Skill): ReturnType<typeof readSkill> {
+  return skill.origin.directory === null
+    ? Promise.resolve({ name: '', description: '', problem: 'Use Relink Folder to select the local source.', unavailable: true })
+    : readSkill(skill.origin.directory);
+}
+
 export function skillTitle(skill: Skill, manifest: Manifest): string {
-  return skill.title || manifest.name || skill.manifestTitle || path.basename(skill.origin.directory);
+  const origin = skill.origin;
+  const basename = origin.directory === null
+    ? path.win32.basename(origin.previousDirectory) : path.basename(origin.directory);
+  return skill.title || manifest.name || skill.manifestTitle || basename;
 }

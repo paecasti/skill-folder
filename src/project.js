@@ -47,6 +47,21 @@ function configuredDefaultPath(folder) {
   return vscode.workspace.getConfiguration('pluginSkills', folder.uri).get('installationPath', defaultSkillsPath);
 }
 
+async function workspaceSkillPaths() {
+  const paths = await Promise.all(localRoots().map(async folder => {
+    const { root } = await resolveWorkspaceRoot(folder);
+    if (!root) return;
+    const configured = configuredDefaultPath(folder);
+    if (typeof configured !== 'string' || !configured.split(/[/\\]/u).every(portableSegment)) return;
+    const directory = skillsDirectory(root, configured);
+    const resolved = await fs.realpath(directory).catch(error => {
+      if (error.code !== 'ENOENT' && error.code !== 'ENOTDIR') throw error;
+    });
+    return resolved ? [directory, resolved] : [directory];
+  }));
+  return paths.flatMap(directories => directories ?? []);
+}
+
 async function resolveWorkspaceRoot(folder) {
   if (!folder) return {};
   try {
@@ -513,4 +528,4 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
   return { updateContext, updateChatAvailability, recover };
 }
 
-module.exports = { ProjectView, localRoots, registerProject, stateLabel };
+module.exports = { ProjectView, localRoots, registerProject, stateLabel, workspaceSkillPaths };

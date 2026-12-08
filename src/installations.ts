@@ -2,11 +2,11 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { Catalog, CatalogData, getSkill, Installation, Skill } from './catalog';
 import {
-  CheckCancelled, checkedDirectory, cleanStaging, contains, entry, fingerprint, identityOf, overlaps, portableSegment,
+  CheckCancelled, checkedDirectory, cleanStaging, contains, entry, fingerprint, identityOf, isSkillDiscoveryPath, overlaps, portableSegment,
   publishDirectory, samePath, skillEntries,
 } from './filesystem';
 import { addManaged } from './managed';
-import { readSkill, skillTitle, validInstallationName } from './manifest';
+import { readLibrarySkill, readSkill, skillTitle, validInstallationName } from './manifest';
 
 export type InstallationState = 'available' | 'installed' | 'occupied' | 'conflict' | 'modified' | 'updated' | 'pending';
 export const defaultSkillsPath = '.agents/skills';
@@ -43,7 +43,7 @@ export async function getVerifiedInstallation(data: CatalogData, selected: Insta
 
 export async function saveInstallationAsFavorite(
   catalog: Catalog, selected: Installation, category: string | null, signal?: AbortSignal,
-): Promise<Skill> {
+) {
   const check = () => signal?.throwIfAborted();
   check();
   const record = await getVerifiedInstallation(await catalog.read(), selected);
@@ -95,7 +95,7 @@ export async function inspect(record: Installation, skill?: Skill): Promise<Inst
   } catch {
     return 'conflict';
   }
-  if (skill) {
+  if (skill?.origin.directory) {
     const originHash = await fingerprint(skill.origin.directory).catch(() => undefined);
     if (originHash && originHash !== hash) return 'updated';
   }
@@ -184,11 +184,8 @@ async function saveBackup(record: Installation, data: CatalogData, backup: Backu
   const destination = path.join(parent, backup.name);
   const excluded = [record.destination, ...backup.excluded,
     ...(data.installations ?? []).flatMap(item => [path.dirname(item.destination), ...journalDirectories(item)]),
-    ...data.skills.map(skill => skill.origin.directory)];
-  const components = destination.toLowerCase().split(path.sep);
-  const discoveryPath = components.some((name, index) => components[index + 1] === 'skills' &&
-    ['.agents', '.claude', '.codex', '.github', '.cursor', '.copilot'].includes(name));
-  if (discoveryPath || excluded.some(directory => overlaps(directory, destination))) {
+    ...data.skills.flatMap(skill => skill.origin.directory ?? [])];
+  if (isSkillDiscoveryPath(destination) || excluded.some(directory => overlaps(directory, destination))) {
     throw new Error('Choose a backup location separate from the source, destination, and skill discovery paths.');
   }
   if (await entry(destination)) throw new Error(`The backup folder already exists. ${destination}`);
@@ -216,7 +213,7 @@ export async function withdraw(catalog: Catalog, selected: Installation, backup?
     await recoverPending(data, selected.root, selected.destination);
     const record = data.installations?.find(item => samePath(item.destination, selected.destination) && item.identity === selected.identity);
     if (!record) throw new Error('The selected installation changed. Refresh before removing it.');
-    if (data.skills.some(skill => overlaps(skill.origin.directory, record.destination))) {
+    if (data.skills.some(skill => skill.origin.directory && overlaps(skill.origin.directory, record.destination))) {
       throw new Error('The installed copy overlaps with a source folder in the library.');
     }
     await checkedDirectory(record.root, path.dirname(record.destination));
@@ -267,6 +264,7 @@ export async function withdraw(catalog: Catalog, selected: Installation, backup?
 }
 
 async function installationSource(catalog: Catalog, skill: Skill, destination: string): Promise<string> {
+  if (skill.origin.directory === null) throw new Error('Use Relink Folder to select the local source.');
   const source = await fs.realpath(skill.origin.directory);
   if (!samePath(source, skill.origin.directory)) throw new Error('The resolved source path changed. Relink the folder.');
   if (contains(source, await fs.realpath(catalog.directory))) {
@@ -286,7 +284,7 @@ async function installationFiles(directory: string, check?: CheckCancelled) {
 
 export async function previewInstallation(catalog: Catalog, root: string, configured: string, skillId: string) {
   const skill = getSkill(await catalog.read(), skillId);
-  const manifest = await readSkill(skill.origin.directory);
+  const manifest = await readLibrarySkill(skill);
   if (manifest.problem) throw new Error(manifest.problem);
   const destination = destinationFor(root, configured, manifest.name);
   const source = await installationSource(catalog, skill, destination);
@@ -304,7 +302,7 @@ export async function install(
   await catalog.update(async (data, save) => {
     check();
     const skill = getSkill(data, skillId);
-    const manifest = await readSkill(skill.origin.directory);
+    const manifest = await readLibrarySkill(skill);
     if (manifest.problem) throw new Error(manifest.problem);
     const name = manifest.name;
     const destination = destinationFor(root, configured, name);
