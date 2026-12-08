@@ -8,7 +8,7 @@ import { Catalog, Installation } from '../src/catalog';
 import { openSkillChat } from '../src/chat';
 import { compareInstallation, readComparisonDiff } from '../src/comparison';
 import { entry, fingerprint, identityOf, publishDirectory } from '../src/filesystem';
-import { destinationFor, inspect, install, reconcile, withdraw } from '../src/installations';
+import { destinationFor, inspect, install, previewInstallation, reconcile, withdraw } from '../src/installations';
 import { createDraft, deleteFavorite } from '../src/managed';
 import { readSkill } from '../src/manifest';
 
@@ -235,14 +235,34 @@ test('cancellation, write errors and competing installs leave only one complete 
   assert.equal(await fingerprint(destination), records[0].fingerprint);
 });
 
+test('installation refuses changes to the approved paths or sizes and allows a fresh preview', async t => {
+  const { root, source, catalog, destination, skill } = await fixture(t);
+  const preview = await previewInstallation(catalog, root, defaultPath, skill.id);
+  const original = path.join(source, 'resource.txt');
+  const renamed = path.join(source, 'renamed.txt');
+  const installPreview = (approved: typeof preview) => install(catalog, root, defaultPath, skill.id, destination, check, approved);
+
+  await fs.rename(original, renamed);
+  await assert.rejects(installPreview(preview), /files changed after preview/);
+  await fs.rename(renamed, original);
+  await fs.writeFile(original, 'a larger resource');
+  await assert.rejects(installPreview(preview), /files changed after preview/);
+  assert.deepEqual(await fs.readdir(root), []);
+  assert.deepEqual((await catalog.read()).installations ?? [], []);
+
+  await installPreview(await previewInstallation(catalog, root, defaultPath, skill.id));
+  assert.equal(await fs.readFile(path.join(destination, 'resource.txt'), 'utf8'), 'a larger resource');
+});
+
 test('destination publishing preserves occupied directories and blocks unsafe paths', async t => {
   const { root, source, catalog, destination, skill } = await fixture(t);
   await assert.rejects(install(catalog, root, '../skills', skill.id, destination, check), /relative path/);
+  const preview = await previewInstallation(catalog, root, defaultPath, skill.id);
   await fs.mkdir(destination, { recursive: true });
   const identity = identityOf(await entry(destination));
   await assert.rejects(publishDirectory(source, destination), /occupied/);
   assert.equal(identityOf(await entry(destination)), identity);
-  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /occupied/);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check, preview), /occupied/);
 });
 
 test('installing a linked folder that contains the private library catalog is blocked', async t => {
@@ -251,6 +271,7 @@ test('installing a linked folder that contains the private library catalog is bl
   await catalog.update(data => { data.skills.push({ ...skill, privateNote: 'Private example' }); });
   const saved = await fs.readFile(catalog.file);
 
+  await assert.rejects(previewInstallation(catalog, root, defaultPath, skill.id), /contains the private library catalog/);
   await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /contains the private library catalog/);
   assert.deepEqual(await fs.readdir(root), []);
   assert.deepEqual(await fs.readFile(catalog.file), saved);
@@ -262,12 +283,14 @@ test('a linked destination ancestor and linked origin resources cannot escape th
   await fs.mkdir(outside);
   const type = process.platform === 'win32' ? 'junction' : 'dir';
   const agent = path.join(root, '.agents');
+  const preview = await previewInstallation(catalog, root, defaultPath, skill.id);
   await fs.symlink(outside, agent, type);
-  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /link/);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check, preview), /link/);
   assert.deepEqual(await fs.readdir(outside), []);
   await fs.unlink(agent);
   await fs.symlink(outside, path.join(source, 'linked'), type);
-  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check), /link/);
+  await assert.rejects(previewInstallation(catalog, root, defaultPath, skill.id), /link/);
+  await assert.rejects(install(catalog, root, defaultPath, skill.id, destination, check, preview), /link/);
   assert.equal(await entry(destination), undefined);
 });
 

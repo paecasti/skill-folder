@@ -2,12 +2,11 @@ const vscode = require('vscode');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
-const { getSkill } = require('./catalog');
 const { chatDisabledSetting, isChatAvailable, openSkillChat } = require('./chat');
 const { compareInstallation, readComparisonDiff } = require('./comparison');
 const { contains, entry, samePath, checkedDirectory, portableSegment } = require('./filesystem');
-const { defaultSkillsPath, destinationFor, getVerifiedInstallation, inspect, install, reconcile, skillsDirectory, withdraw } = require('./installations');
-const { readSkill, validInstallationName } = require('./manifest');
+const { defaultSkillsPath, destinationFor, getVerifiedInstallation, inspect, install, previewInstallation, reconcile, skillsDirectory, withdraw } = require('./installations');
+const { validInstallationName } = require('./manifest');
 
 const stateLabel = {
   installed: 'Installed', occupied: 'Destination occupied', conflict: 'Destination conflict',
@@ -405,14 +404,26 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
     const initial = activeRoot ? { folder: selected, root: activeRoot } : await pickInstallRoot();
     for (let selection = initial; selection; selection = await pickInstallRoot()) {
       const { folder, root } = selection;
-      const skill = getSkill(await catalog.read(), node.skill.id);
-      const manifest = await readSkill(skill.origin.directory);
-      if (manifest.problem) throw new Error(manifest.problem);
       const target = project.target(folder);
-      const destination = destinationFor(root, target.directory, manifest.name);
-      const action = await vscode.window.showInformationMessage(`Install “${node.title}” in ${folder.name}?`, {
-        modal: true, detail: `Project root: ${root}\nDestination (${target.label}): ${destination}`,
-      }, 'Install', 'Change Project…');
+      const preview = await previewInstallation(catalog, root, target.directory, node.skill.id);
+      const { destination, files, totalBytes } = preview;
+      const detail = `Project root: ${root}\nDestination (${target.label}): ${destination}\n` +
+        `${files.length.toLocaleString()} ${files.length === 1 ? 'file' : 'files'} · ${totalBytes.toLocaleString()} bytes`;
+      let action;
+      do {
+        action = await vscode.window.showInformationMessage(`Install “${node.title}” in ${folder.name}?`, {
+          modal: true, detail,
+        }, 'Install', 'Review Files…', 'Change Project…');
+        if (action === 'Review Files…') {
+          const items = files.map(({ relative }) => ({
+            // Quick Pick labels interpret theme icon syntax. Keep filenames literal.
+            label: relative.replace(/\$\([A-Za-z0-9-]+(?:~[A-Za-z]+)?\)/gu, '\\$&'),
+          }));
+          await vscode.window.showQuickPick(items, {
+            title: 'Files to Install', placeHolder: 'Filter by relative path or press Esc to return to confirmation',
+          });
+        }
+      } while (action === 'Review Files…');
       if (action === 'Change Project…') continue;
       if (action !== 'Install') return;
 
@@ -424,9 +435,9 @@ function registerProject(context, catalog, project, tree, command, refresh, pick
       project.selected = uri;
       try {
         await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `Installing ${node.title}`, cancellable: true },
-          (_, token) => install(catalog, root, target.directory, skill.id, destination, () => {
+          (_, token) => install(catalog, root, target.directory, node.skill.id, destination, () => {
             if (token.isCancellationRequested) throw new vscode.CancellationError();
-          }).catch(error => {
+          }, preview).catch(error => {
             if (!(error instanceof vscode.CancellationError)) throw error;
           }));
       } finally {

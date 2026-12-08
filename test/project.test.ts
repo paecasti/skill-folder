@@ -74,7 +74,7 @@ test('My Library stays usable when the selected workspace root is unavailable', 
   assert.equal(replaced.installation.state, 'projectUnavailable');
 });
 
-test('install confirms the selected workspace root and its remembered target before publishing', async t => {
+test('install previews files and confirms the selected project and target before publishing', async t => {
   const base = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), 'pluginskills-install-root-')));
   t.after(() => fs.rm(base, { recursive: true, force: true }));
   const folder = (name: string) => {
@@ -95,9 +95,17 @@ test('install confirms the selected workspace root and its remembered target bef
       data.skills.push({ id: name, origin: { kind: 'linked', directory }, categories: [] });
     }
   });
+  const review = path.join(base, 'review');
+  await fs.mkdir(path.join(review, 'notes'));
+  await fs.mkdir(path.join(review, 'empty'));
+  await fs.writeFile(path.join(review, '.asset'), Buffer.from([0, 1, 2]));
+  await fs.writeFile(path.join(review, 'notes', '$(warning).txt'), '');
+  await fs.writeFile(path.join(review, 'notes', 'café.txt'), 'café');
+  const savedCatalog = await fs.readFile(catalog.file);
 
   const rootPicks: { names: string[]; choice?: string }[] = [];
   const confirmations: { root: string; destination: string; action?: string; beforeReturn?: () => void }[] = [];
+  let reviews = 0;
   const workspace = {
     workspaceFolders: [a, b],
     getConfiguration: () => ({ get: (_key: string, fallback: string) => fallback }),
@@ -110,7 +118,15 @@ test('install confirms the selected workspace root and its remembered target bef
     CancellationError: class extends Error {},
     workspace,
     window: {
-      async showQuickPick(items: { label: string }[]) {
+      async showQuickPick(items: { label: string }[], options: { title?: string }) {
+        if (options.title === 'Files to Install') {
+          reviews++;
+          assert.deepEqual(items.map(item => item.label), ['.asset', 'SKILL.md', 'notes/\\$(warning).txt', 'notes/café.txt']);
+          assert.deepEqual(await fs.readdir(a.uri.fsPath), []);
+          assert.deepEqual(await fs.readdir(b.uri.fsPath), []);
+          assert.deepEqual(await fs.readFile(catalog.file), savedCatalog);
+          return;
+        }
         const pick = rootPicks.shift();
         assert.ok(pick, 'unexpected root picker');
         assert.deepEqual(items.map(item => item.label), pick.names);
@@ -122,7 +138,11 @@ test('install confirms the selected workspace root and its remembered target bef
         assert.equal(options.modal, true);
         assert.equal(options.detail.split('\n')[0], `Project root: ${confirmation.root}`);
         assert.ok(options.detail.split('\n')[1].endsWith(`: ${confirmation.destination}`));
-        assert.deepEqual(actions, ['Install', 'Change Project…']);
+        const name = path.basename(confirmation.destination);
+        const fileSummary = name === 'review' ? `4 files · ${Buffer.byteLength(contents(name)) + 8} bytes` :
+          `1 file · ${Buffer.byteLength(contents(name))} bytes`;
+        assert.equal(options.detail.split('\n')[2], fileSummary);
+        assert.deepEqual(actions, ['Install', 'Review Files…', 'Change Project…']);
         confirmation.beforeReturn?.();
         return confirmation.action;
       },
@@ -166,6 +186,7 @@ test('install confirms the selected workspace root and its remembered target bef
   await install('review');
   rootPicks.push({ names: ['A', 'B'], choice: 'B' });
   await commands.get('selectProject')!();
+  confirm(b, copilot('review'), 'Review Files…');
   confirm(b, copilot('review'));
   await install('review');
   confirm(b, copilot('review'), 'Change Project…');
@@ -176,10 +197,17 @@ test('install confirms the selected workspace root and its remembered target bef
   assert.deepEqual(await fs.readdir(a.uri.fsPath), []);
   assert.deepEqual(await fs.readdir(b.uri.fsPath), []);
   assert.deepEqual((await catalog.read()).installations ?? [], []);
+  assert.deepEqual(await fs.readFile(catalog.file), savedCatalog);
 
+  confirm(b, copilot('review'), 'Review Files…');
   confirm(b, copilot('review'), 'Install');
   await install('review');
   await assertCopy(copilot('review'), 'review');
+  assert.equal(reviews, 2);
+  assert.deepEqual((await fs.readdir(copilot('review'))).sort(), ['.asset', 'SKILL.md', 'empty', 'notes']);
+  assert.deepEqual(await fs.readFile(path.join(copilot('review'), '.asset')), Buffer.from([0, 1, 2]));
+  assert.equal(await fs.readFile(path.join(copilot('review'), 'notes', '$(warning).txt'), 'utf8'), '');
+  assert.equal(await fs.readFile(path.join(copilot('review'), 'notes', 'café.txt'), 'utf8'), 'café');
   confirm(b, copilot('audit'), 'Change Project…');
   rootPicks.push({ names: ['A', 'B'], choice: 'A' });
   confirm(a, claude('audit'), 'Install');
