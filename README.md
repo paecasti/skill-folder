@@ -2,6 +2,22 @@
 
 Organize skills in a personal library and install the ones you need in the selected project. You can link a local folder, create a draft, or import a skill from a public GitHub repository.
 
+## Install from VSIX
+
+Use desktop VS Code 1.95 or later. Ask the repository maintainer for the packaged `pluginskills-0.1.0.vsix`.
+
+1. Open **Extensions** in the Activity Bar.
+2. In the Extensions view's **More Actions** menu (**…**), choose **Install from VSIX…** and select the file.
+3. Open **PluginSkills** in the Activity Bar, then open a local project folder.
+
+You can also install from a terminal in the folder containing the package.
+
+```sh
+code --install-extension pluginskills-0.1.0.vsix
+```
+
+Follow the [short walkthrough with screenshots](docs/favorite-walkthrough.md) to file one favorite in two folders, install it in a project, and remove the project copy.
+
 ## Run from source
 
 Open this folder in desktop VS Code with Node.js 22 or later available in the terminal.
@@ -34,3 +50,12 @@ When Chat is unavailable, opening an installed skill in **In This Project** open
 ## Validation
 
 See the [validation report](VALIDACION.md) for completed checks and instructions for running the VS Code and Codex tests.
+
+## Package a VSIX
+
+From the repository root with Node.js 22 or later, run the commands below. VSCE builds the extension and writes the versioned VSIX to the repository root.
+
+```sh
+npm ci
+npx --yes @vscode/vsce@4.1.1 package --githubBranch main --skip-license
+```

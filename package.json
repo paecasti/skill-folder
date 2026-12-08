@@ -5,6 +5,10 @@
   "version": "0.1.0",
   "publisher": "pluginskills",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/paecasti/skill-folder.git"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },
@@ -15,6 +19,11 @@
     "ui"
   ],
   "main": "./out/src/extension.js",
+  "files": [
+    "out/src/**/*.js",
+    "media/library.svg",
+    "node_modules/**"
+  ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": true
@@ -24,6 +33,7 @@
     }
   },
   "scripts": {
+    "vscode:prepublish": "npm run build",
     "build": "tsc -p .",
     "test": "npm run build && node --test --experimental-test-isolation=none out/test/*.test.js",
     "watch": "tsc -p . --watch"
