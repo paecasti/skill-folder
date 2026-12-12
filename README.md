@@ -67,5 +67,9 @@ From the repository root with Node.js 22 or later, run the commands below. VSCE 
 
 ```sh
 npm ci
-npx --yes @vscode/vsce@4.1.1 package --githubBranch main --skip-license
+npx --yes @vscode/vsce@4.1.1 package --githubBranch main
 ```
+
+## License
+
+PluginSkills is distributed under the [MIT License](LICENSE). Copyright (c) 2026 paecasti.

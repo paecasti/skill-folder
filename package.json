@@ -4,6 +4,7 @@
   "description": "A personal library of skills you can install per project.",
   "version": "0.1.0",
   "publisher": "pluginskills",
+  "license": "MIT",
   "private": true,
   "repository": {
     "type": "git",
@@ -20,6 +21,7 @@
   ],
   "main": "./out/src/extension.js",
   "files": [
+    "LICENSE",
     "out/src/**/*.js",
     "media/library.svg",
     "node_modules/**"
