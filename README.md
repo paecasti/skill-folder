@@ -4,38 +4,35 @@ Organize skills in a personal library and install the ones you need in the selec
 
 ## Install from VSIX
 
-Use desktop VS Code 1.95 or later. When a release is published, open [GitHub Releases](https://github.com/paecasti/skill-folder/releases), choose a release, and expand **Assets** to download its versioned `pluginskills-VERSION.vsix` file.
-
-If a VSIX is unavailable for download, see [Package a VSIX](#package-a-vsix) to build one locally.
+Open the [latest release](https://github.com/paecasti/skill-folder/releases/latest), expand **Assets**, and download the versioned `pluginskills-0.1.0.vsix` file. Use desktop VS Code 1.95 or later.
 
 1. Open **Extensions** in the Activity Bar.
 2. In the Extensions view's **More Actions** menu (**…**), choose **Install from VSIX…** and select the file.
-3. Open **PluginSkills** in the Activity Bar, then open a local project folder.
+3. Open **PluginSkills** in the Activity Bar. Open a local project folder when you want to install a skill in it.
 
-You can also install from a terminal in the folder containing the package. Replace `VERSION` with the version in the filename.
+You can also install v0.1.0 from Windows Command Prompt in the download folder. For another release, change the command to use the filename you downloaded.
 
-```sh
-code --install-extension pluginskills-VERSION.vsix
+```cmd
+code --install-extension .\pluginskills-0.1.0.vsix
 ```
 
 Follow the [short walkthrough with screenshots](docs/favorite-walkthrough.md) to file one favorite in two folders, install it in a project, and remove the project copy.
 
-## Run from source
+## Use the library
 
-Open this folder in desktop VS Code with Node.js 22 or later available in the terminal.
-
-```powershell
-npm ci
-npm test
-```
-
-Press **F5** and open **PluginSkills** in the Activity Bar of the development window. **My Library** works with or without a project open. Open the project where you want to install a skill in that window. In a multi-root workspace, select a project in **In This Project** or when you install a skill.
+**My Library** works with or without a project open.
 
 In **My Library**, choose **Edit Private Note** from a favorite's context menu or details. The same note appears wherever that favorite is filed, and **Search My Library** can find it by the note's text. Clear the field and press Enter to remove the note. Notes stay in the local library catalog.
+
+## Back up and restore the library
 
 Use **Export My Library…** in the **My Library** menu or Command Palette to create a local backup folder. Keep the whole folder together. It includes folders, memberships, titles, private notes, drafts, and GitHub imports with their recorded revisions. Linked folders are recorded by path.
 
 In a fresh VS Code profile, use **Restore My Library…** and select the backup folder. Drafts and imports return to the extension's private storage. For linked entries, choose **Relink Folder** and select the original folder or its new location. The backup covers your personal library. Installation records belong to the profile where you installed each skill.
+
+## Install and manage project skills
+
+Open the project where you want to install a skill. In a multi-root workspace, select a project in **In This Project** or when you install a skill.
 
 Use **Select Skill Target** in **In This Project** to choose where **Install** copies a skill. OpenAI Codex uses `.agents/skills/`, Claude Code uses `.claude/skills/`, and GitHub Copilot uses `.github/skills/`. The choice is remembered for the selected project root in the current workspace. **Project Default** uses `pluginSkills.installationPath`, which defaults to `.agents/skills/`.
 
@@ -52,6 +49,17 @@ When Chat is unavailable, opening an installed skill in **In This Project** open
 ## Validation
 
 See the [validation report](VALIDACION.md) for completed checks and instructions for running the VS Code and Codex tests.
+
+## Run from source
+
+Open this folder in desktop VS Code with Node.js 22 or later available in the terminal.
+
+```powershell
+npm ci
+npm test
+```
+
+Press **F5** and open **PluginSkills** in the Activity Bar of the development window.
 
 ## Package a VSIX
 
