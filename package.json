@@ -2,7 +2,7 @@
   "name": "pluginskills",
   "displayName": "PluginSkills",
   "description": "A personal library of skills you can install per project.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "pluginskills",
   "license": "MIT",
   "private": true,
