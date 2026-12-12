@@ -1,10 +1,26 @@
 # PluginSkills validation
 
-Running `npm test` on Windows compiled the extension and passed 14 tests. A live GitHub API check located a skill folder, read its manifest, saved the revision, and installed the saved copy from the local catalog. [Skill used for the live import](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/doc-coauthoring)
+## Source validation on 2026-12-12
 
-The user confirmed the manual workflow in VS Code with a local project. They created and completed a draft, found it by description, installed it, and opened the copy in Explorer to edit it. They then backed up and removed the copy from PluginSkills.
+The checks below ran from an archive of [`ab2473d7f4c763554e7234eec4c8986e8326e0de`](https://github.com/paecasti/skill-folder/tree/ab2473d7f4c763554e7234eec4c8986e8326e0de) on Windows 10 x64, build 19045, with Node.js 22.19.0 and npm 11.15.0. `npm ci --offline` installed the locked dependencies from the local npm cache.
 
-The user also confirmed the import of `doc-coauthoring` through **My Library → Add Skill → Import from GitHub** using the revision linked above. They confirmed that the toolbar's **New Folder** action creates a top-level folder even with another folder selected.
+| Check | Result |
+| --- | --- |
+| `npm test` | Build succeeded and all 44 tests passed. |
+| `python -B test/test_codex_auto_merge.py -q` | All 26 workflow tests passed with Python 3.10.11 and mocked GitHub and Git calls. |
+| VS Code 1.150.0 development host | The isolated smoke test passed with zero, one and two workspace roots. It activated PluginSkills, opened both views and checked command registration. The views left the project skill directories absent. |
+| VS Code 1.150.0 library backup | Export and restore passed in separate isolated development profiles using the contributed commands and scripted picker responses. |
+| Codex CLI 0.175.0 | The skill was absent before saving, absent after saving, visible after installation in `.agents/skills/`, and absent after withdrawal. |
+
+## Published v0.1.0 VSIX on Windows
+
+[PR #41](https://github.com/paecasti/skill-folder/pull/41) recorded 44 passing source tests at `2c9a1d7`. It built `pluginskills-0.1.0.vsix` with Node.js 22, VSCE 4.1.1 and the packaging metadata introduced in that PR. It installed `pluginskills.pluginskills@0.1.0` in a clean VS Code 1.149.0 profile. In that profile, the reviewer filed one favorite in two folders, installed it to the default project target, and removed the project copy. The installed manifest matched the original byte for byte. Withdrawal cleared the installed copy and its record, and preserved both memberships and the original bytes.
+
+On 2026-12-12, the VSIX downloaded from the [public release](https://github.com/paecasti/skill-folder/releases/tag/v0.1.0) had SHA-256 `c8ff12517e9b4279424c4ea35b190e67f248dba7902f16b4dcb0fca3d28556fb`, matching the package tested in #41. The downloaded file also installed as `pluginskills.pluginskills@0.1.0` in a fresh Windows VS Code 1.150.0 profile using the command from the [public installation guide](https://github.com/paecasti/skill-folder/pull/49).
+
+## Earlier validation
+
+The earlier Windows report recorded 14 passing source tests and a live GitHub import of `doc-coauthoring`. It did not record the exact source test revision or date. The user also confirmed creating a draft, finding it by description, editing an installed copy, backing it up before removal, and creating a top-level folder with another folder selected. The original environment reported `spawn EPERM` for the VS Code 1.147.0 development host and an access error at startup for Codex CLI 0.174.0. [Earlier report](https://github.com/paecasti/skill-folder/blob/2c9a1d70a74c2c1c173638de152de304bdad03e0/VALIDACION.md) · [Skill used for the live import](https://github.com/anthropics/skills/tree/c82f95bc9d46711013adb11f692bcd915f559ce0/skills/doc-coauthoring)
 
 ## Specification criteria
 
@@ -12,9 +28,9 @@ The user also confirmed the import of `doc-coauthoring` through **My Library →
 | --- | --- |
 | Keep imports in the same category after restarting VS Code | Catalog persistence and provenance were verified. The user imported one skill from the sidebar. The workflow with two repositories and a VS Code restart remains to be checked. |
 | Save a favorite without writing to the project and install it with its resources | Verified on disk for linked folders and drafts. |
-| Keep library entries out of the agent's skill catalog | The extension uses VS Code's private storage. The full sequence still needs to be checked in the agent client. |
+| Keep library entries out of the agent's skill catalog | Codex CLI 0.175.0 showed the skill only while it was installed under `.agents/skills/`. |
 | Create, save, and resume a draft without Git or a network connection | Verified by reopening the catalog, completing the draft, and installing it with a supporting file. |
-| Classify a skill in two folders and show the installation in both | Unique memberships and installation state by skill ID and project root were verified. Both appearances still need to be checked in the interface. |
+| Classify a skill in two folders and show the installation in both | Verified in the catalog tests and in the Windows walkthrough with the published v0.1.0 VSIX. |
 | Remove one appearance and return the last one to the library root | Verified in the catalog. |
 | Switch between projects A and B and keep the same library | Independent installations and the shared catalog were verified. Switching between real windows remains to be checked. |
 | Choose a root in a multi-root workspace | Writing to different roots with configured paths was verified. The VS Code picker remains to be checked. |
@@ -32,17 +48,17 @@ The user also confirmed the import of `doc-coauthoring` through **My Library →
 | Give changes to the installed copy priority over source edits | The **Library version updated** and **Modified in project** states were verified. |
 | Cancel, encounter a write error, and retry concurrently | Verified. One complete copy and one record remained. Recovery from simulated interruptions during installation and removal was also verified. |
 
-## Application tests
+## Reproduce the application tests
 
-**VS Code 1.147.0.** The smoke test activates the extension, opens both views, checks its commands, and checks that opening a view leaves `.agents/skills/` absent. The development environment rejected the extension host launch with `spawn EPERM`. Run this isolated-profile test from the repository root in a regular PowerShell window. [VS Code extension testing](https://code.visualstudio.com/api/working-with-extensions/testing-extension)
+Install the locked dependencies with `npm ci` and build with `npm run build`. Run the following commands from the repository root in PowerShell. [VS Code extension testing](https://code.visualstudio.com/api/working-with-extensions/testing-extension)
 
 ```powershell
 $pluginRoot = (Get-Location).Path
-$pluginTest = Join-Path $pluginRoot '.vscode-test'
+$pluginTest = Join-Path $pluginRoot ('.vscode-test/smoke-' + [guid]::NewGuid())
 New-Item -ItemType Directory -Force $pluginTest | Out-Null
 code --user-data-dir (Join-Path $pluginTest 'profile') `
   --extensions-dir (Join-Path $pluginTest 'extensions') `
-  --disable-extensions --disable-workspace-trust `
+  --disable-extensions --disable-workspace-trust --disable-telemetry `
   --extensionDevelopmentPath $pluginRoot `
   --extensionTestsPath (Join-Path $pluginRoot 'test/vscode-smoke.js') --wait
 ```
@@ -70,9 +86,9 @@ foreach ($phase in 'export', 'restore') {
 }
 ```
 
-**Codex CLI 0.174.0.** The discovery test runs `codex debug prompt-input` in four fresh processes and looks for a unique name in the model inputs. The expected sequence is **absent at first → absent after saving → present after installation → absent after removal**. The client returned an access error at startup in this environment. After building, run `node test/codex-visibility.js` and check `.vscode-test/discovery-result.json`.
+With Codex CLI on `PATH`, run `node test/codex-visibility.js` and check `.vscode-test/discovery-result.json`. The test runs `codex debug prompt-input` in four fresh processes and looks for a unique name in the model inputs. The expected sequence is **absent at first → absent after saving → present after installation → absent after removal**.
 
-Keyboard navigation, switching between two real windows, and the agent's observable catalog remain to be verified before v1 validation is complete.
+Keyboard navigation, switching between two real windows, and the interactive multi-root picker remain to be verified. The discovery result covers Codex CLI on Windows with the default target. Agent discovery in VS Code Chat, Claude Code, and GitHub Copilot, and the packaged workflows on Linux and macOS, remain unverified here.
 
 ## Codex approval and squash auto-merge
 
