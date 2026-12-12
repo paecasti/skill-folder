@@ -2,6 +2,8 @@
 
 Organize skills in a personal library and install the ones you need in the selected project. You can link a local folder, create a draft, or import a skill from a public GitHub repository.
 
+[Changelog](CHANGELOG.md)
+
 ## Install from VSIX
 
 Open the [latest release](https://github.com/paecasti/skill-folder/releases/latest), expand **Assets**, and download the versioned `pluginskills-0.1.0.vsix` file. Use desktop VS Code 1.95 or later.
