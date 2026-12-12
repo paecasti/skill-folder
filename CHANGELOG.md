@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## v0.1.1 (upcoming)
 
-- The README on `main` links to the public VSIX and includes a copyable Windows installation command. The v0.1.0 VSIX was built before this documentation update. [Installation guide update](https://github.com/paecasti/skill-folder/pull/49)
+- The installed extension's README links to the public VSIX and screenshot walkthrough and includes a copyable Windows installation command.
+- The VSIX includes the MIT license.
 
 ## [v0.1.0](https://github.com/paecasti/skill-folder/releases/tag/v0.1.0) (2026-12-12)
 

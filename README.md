@@ -6,7 +6,7 @@ Organize skills in a personal library and install the ones you need in the selec
 
 ## Install from VSIX
 
-Open the [latest release](https://github.com/paecasti/skill-folder/releases/latest), expand **Assets**, and download the versioned `pluginskills-0.1.0.vsix` file. Use desktop VS Code 1.95 or later.
+Open the [latest release](https://github.com/paecasti/skill-folder/releases/latest), expand **Assets**, and download the versioned `pluginskills-<version>.vsix` file. Use desktop VS Code 1.95 or later.
 
 1. Open **Extensions** in the Activity Bar.
 2. In the Extensions view's **More Actions** menu (**…**), choose **Install from VSIX…** and select the file.
@@ -18,7 +18,7 @@ You can also install v0.1.0 from Windows Command Prompt in the download folder. 
 code --install-extension .\pluginskills-0.1.0.vsix
 ```
 
-Follow the [short walkthrough with screenshots](docs/favorite-walkthrough.md) to file one favorite in two folders, install it in a project, and remove the project copy.
+Follow the [short walkthrough with screenshots](https://github.com/paecasti/skill-folder/blob/main/docs/favorite-walkthrough.md) to file one favorite in two folders, install it in a project, and remove the project copy.
 
 ## Use the library
 
