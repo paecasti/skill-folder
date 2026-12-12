@@ -72,6 +72,8 @@ npm ci
 npx --yes @vscode/vsce@4.1.1 package --githubBranch main
 ```
 
+For a public release, follow the [tagged VSIX release procedure](docs/releasing.md).
+
 ## License
 
 PluginSkills is distributed under the [MIT License](LICENSE). Copyright (c) 2026 paecasti.
